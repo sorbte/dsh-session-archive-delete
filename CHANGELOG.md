@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A 180 px PNG marketplace icon (`assets/icon-180.png`) for the awesome-dsh-plugin
+  listing, which requires a GitHub-hosted raster image.
+
 ## [1.1.2] - 2026-11-30
 
 ### Fixed
