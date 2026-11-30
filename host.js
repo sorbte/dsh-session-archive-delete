@@ -8,7 +8,7 @@
  * persistence seam has no deletion API, so the directory move is the deletion.
  */
 
-import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, readdir, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -28,7 +28,7 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 const SESSION_LOG = /^session(\.[A-Za-z0-9_.-]+)?\.jsonl(\.zstd)?$/
 
 /** Services the deletion core and the route need. */
-export const inject = ['connection', 'sessions', 'sessionPersistence', 'workspaceRegistry']
+export const inject = ['connection', 'sessionPersistence', 'workspaceRegistry']
 
 /**
  * Register the endpoint; removal is owned by the plugin fiber.
@@ -68,8 +68,8 @@ export async function deleteArchivedSession(ctx, payload) {
   if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
     return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is not archived; only archived Sessions can be deleted`)
   }
-  if (ctx.sessions.get(sessionId) !== undefined) {
-    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' is still loaded; close it and try again`)
+  if (await sessionHasWork(ctx, sessionId)) {
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' still has running work`)
   }
 
   let directory
@@ -79,14 +79,14 @@ export async function deleteArchivedSession(ctx, payload) {
     return failure('dsh-session-archive-delete/unreadable', errorMessage(error))
   }
 
-  // Re-read the two gates immediately before touching the filesystem: an
-  // unarchive or resume that landed while the metadata read was in flight must
-  // win over this deletion.
+  // Re-read both gates immediately before touching the filesystem: an
+  // unarchive or newly started work that landed while the metadata read was
+  // in flight must win over this deletion.
   if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
     return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
   }
-  if (ctx.sessions.get(sessionId) !== undefined) {
-    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' is loaded again; try later`)
+  if (await sessionHasWork(ctx, sessionId)) {
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' has work running again; try later`)
   }
 
   let trashed = false
@@ -117,6 +117,27 @@ export async function deleteArchivedSession(ctx, payload) {
     ctx.logger.warn(`dsh-session-archive-delete: deleted '${sessionId}' but could not clear its archive bit`, error)
   }
   return { ok: true, value: { sessionId, trashed } }
+}
+
+/**
+ * Ask the composed activity providers whether the Session still runs work.
+ * Members are the providers' own activity records; an empty list means idle.
+ * A throwing provider is treated as running work: refusing is safer than
+ * deleting a log a provider is still writing.
+ * @param ctx - Host context.
+ * @param sessionId - validated Session id.
+ * @returns true when the Session still has running work.
+ */
+async function sessionHasWork(ctx, sessionId) {
+  try {
+    const activity = await ctx.waterfall(
+      'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+    )
+    return Array.isArray(activity) && activity.length > 0
+  } catch (error) {
+    ctx.logger.warn(`dsh-session-archive-delete: could not read the activity of '${sessionId}'`, error)
+    return true
+  }
 }
 
 /**
@@ -178,11 +199,47 @@ async function moveToTrash(directory) {
         await rm(directory, { recursive: true, force: true })
         return target
       }
+      // A resident Session keeps its log open, which forbids renaming the
+      // directory on Windows. Moving the files themselves follows the open
+      // handle, so the log leaves the Session store without a DSH restart.
+      if (isLocked(error)) return moveFilesToTrash(directory, target)
       // Another delete claimed this name first; pick the next free one.
       if (!isCollision(error)) throw error
     }
   }
   throw new Error(`could not find a free trash path for '${directory}'`)
+}
+
+/**
+ * Move every file of one Session directory into its trash target, then remove
+ * the emptied directory. Used when the directory rename is refused because the
+ * resident Session still holds a file open; the open handle follows the moved
+ * file, so later writes land in the trash instead of recreating the log.
+ * @param directory - Session directory to empty.
+ * @param target - already-reserved trash directory for this Session.
+ * @returns the target directory.
+ */
+async function moveFilesToTrash(directory, target) {
+  await mkdir(target, { recursive: true })
+  const moved = []
+  try {
+    for (const name of await readdir(directory)) {
+      await rename(join(directory, name), join(target, name))
+      moved.push(name)
+    }
+    await rmdir(directory)
+    return target
+  } catch (error) {
+    // Roll the moved files back so a failed attempt never splits one log.
+    for (const name of moved.reverse()) {
+      try {
+        await rename(join(target, name), join(directory, name))
+      } catch {
+        // Best effort: the caller reports the original failure.
+      }
+    }
+    throw error
+  }
 }
 
 /**
@@ -237,6 +294,12 @@ function isMissing(error) {
 function isCollision(error) {
   if (!(error instanceof Error) || !('code' in error)) return false
   return error.code === 'EEXIST' || error.code === 'ENOTEMPTY'
+}
+
+/** Whether a directory rename was refused because a resident process holds a file open. */
+function isLocked(error) {
+  if (!(error instanceof Error) || !('code' in error)) return false
+  return error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'EBUSY'
 }
 
 /** Whether a rename crossed a filesystem boundary. */

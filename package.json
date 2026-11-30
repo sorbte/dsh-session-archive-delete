@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-archive-delete",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "description": "DeepSeek Harness bundle that adds a Delete action for archived Sessions and removes their stored logs.",

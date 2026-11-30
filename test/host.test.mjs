@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
@@ -48,10 +48,10 @@ async function createSession() {
 
 /**
  * Build the minimal Host context the deletion core consumes.
- * @param options - archive set, live-store membership, and log location.
+ * @param options - archive set and the Session log location.
  * @returns the fake context and recorded bookkeeping calls.
  */
-function fakeContext({ archived = [SESSION], live = false, location } = {}) {
+function fakeContext({ archived = [SESSION], location } = {}) {
   const calls = { detached: [], unarchived: [], emitted: [], warned: [] }
   const workspace = {
     id: 'workspace-1',
@@ -64,12 +64,12 @@ function fakeContext({ archived = [SESSION], live = false, location } = {}) {
       list: () => [workspace],
       unarchiveSession: async (sessionId) => { calls.unarchived.push(sessionId) },
     },
-    sessions: { get: () => (live ? {} : undefined) },
     sessionPersistence: {
       stat: async (sessionId) => (sessionId === SESSION && location !== undefined
         ? { location: { kind: 'jsonl', path: location } }
         : undefined),
     },
+    waterfall: async () => [],
     emit: (name, sessionId) => { calls.emitted.push([name, sessionId]) },
     logger: { warn: (...args) => { calls.warned.push(args) } },
     effect: (execute) => { execute() },
@@ -110,13 +110,48 @@ describe('deleteArchivedSession', () => {
     await stat(logPath)
   })
 
-  test('refuses a Session the store still holds loaded', async () => {
+  test('deletes a resident Session whose log is still held open', async () => {
+    const { directory, logPath } = await createSession()
+    const { ctx } = fakeContext({ location: logPath })
+    // A process-resident Session keeps the log open. On Windows the directory
+    // rename is refused and the file-level fallback must move the log anyway.
+    const handle = await open(logPath, 'a')
+    try {
+      const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+      assert.equal(result.ok, true)
+      assert.equal(result.value.trashed, true)
+      await assert.rejects(stat(directory), { code: 'ENOENT' })
+      const batches = await readdir(join(home, '_trash'))
+      assert.deepEqual(
+        (await readdir(join(home, '_trash', batches[0], SESSION))).sort(),
+        ['session.lock', 'session.v4.jsonl.zstd'],
+      )
+    } finally {
+      await handle.close()
+    }
+  })
+
+  test('refuses a Session that still has running work', async () => {
     const { logPath } = await createSession()
-    const { ctx } = fakeContext({ live: true, location: logPath })
+    const { ctx } = fakeContext({ location: logPath })
+    ctx.waterfall = async () => [{ kind: 'turn', items: [] }]
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
     assert.equal(result.error.code, 'dsh-session-archive-delete/session-live')
+    await stat(logPath)
+  })
+
+  test('refuses when the activity providers cannot be read', async () => {
+    const { logPath } = await createSession()
+    const { ctx, calls } = fakeContext({ location: logPath })
+    ctx.waterfall = async () => { throw new Error('provider failed') }
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.equal(result.error.code, 'dsh-session-archive-delete/session-live')
+    assert.equal(calls.warned.length, 1)
     await stat(logPath)
   })
 
@@ -135,14 +170,11 @@ describe('deleteArchivedSession', () => {
     await stat(logPath)
   })
 
-  test('re-checks liveness after the metadata read', async () => {
+  test('re-checks running work after the metadata read', async () => {
     const { logPath } = await createSession()
     const { ctx } = fakeContext({ location: logPath })
-    const statLog = ctx.sessionPersistence.stat
-    ctx.sessionPersistence.stat = async (sessionId) => {
-      ctx.sessions.get = () => ({})
-      return statLog(sessionId)
-    }
+    let calls = 0
+    ctx.waterfall = async () => (++calls === 1 ? [] : [{ kind: 'turn', items: [] }])
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 

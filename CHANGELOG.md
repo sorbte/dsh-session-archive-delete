@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-11-30
+
+### Fixed
+
+- Deleting an archived Session no longer requires a DSH restart. When the resident
+  Session still holds its log open, the Host moves the log files into the trash
+  individually, so the open handle follows the file; only a Session that still has
+  running work is refused.
+
 ## [1.1.1] - 2026-11-30
 
 ### Changed

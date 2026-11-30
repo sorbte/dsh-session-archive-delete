@@ -28,8 +28,10 @@ and the bundle patch that mounts them.
 - **No dangling references.** The action detaches the Session from its workspace, clears
   its archive bit, and publishes `api-session/removed` so the current page drops the row.
   A ghost archive entry whose log is already gone is cleaned the same way.
-- **Refuses a busy Session.** A Session still loaded in the process (for example one that
-  is still winding down after archiving) is refused with a short retry message.
+- **No restart needed.** A resident Session that still holds its log open does not block
+  deletion: the Host moves the log files into the trash individually, so the open handle
+  follows the file. Only a Session that still has running work is refused, with a retry
+  message.
 - **Only the target log is deleted.** Subagent child logs are left in place. Derived
   caches stop being read; nothing outside the Session's own directory is touched.
 

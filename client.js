@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       'toast.deletedFallback': '已删除会话',
       'toast.failed': '删除失败，请重试',
       'error.notArchived': '只有已归档的会话可以删除',
-      'error.sessionLive': '会话仍在收尾，请稍后重试',
+      'error.sessionLive': '会话还有未结束的工作，请稍后重试',
       'error.unreadable': '会话日志无法读取，未删除',
       'error.failed': '删除失败',
     }
@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       'toast.deletedFallback': 'Session deleted',
       'toast.failed': 'Delete failed. Try again.',
       'error.notArchived': 'Only archived sessions can be deleted',
-      'error.sessionLive': 'The session is still winding down. Try again in a moment.',
+      'error.sessionLive': 'The session still has unfinished work. Try again in a moment.',
       'error.unreadable': 'The session log could not be read; nothing was deleted',
       'error.failed': 'Delete failed',
     }
