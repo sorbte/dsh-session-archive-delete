@@ -1,0 +1,54 @@
+{
+  "name": "@local/session-archive-delete",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DeepSeek Harness bundle that adds a Delete action for archived Sessions and removes their stored logs.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "session",
+    "archive",
+    "delete"
+  ],
+  "license": "MIT",
+  "author": "start",
+  "engines": {
+    "node": ">=20.11.0",
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "main": "./host.js",
+  "scripts": {
+    "check": "node --check host.js && node --check client.js",
+    "test": "node --test test/host.test.mjs"
+  },
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
+    }
+  }
+}

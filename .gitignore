@@ -1,0 +1,20 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Logs and local diagnostics
+*.log
+npm-debug.log*
+
+# Environment and editor state
+.env
+.env.*
+.idea/
+.vscode/
+
+# Operating-system junk
+.DS_Store
+Thumbs.db
+desktop.ini

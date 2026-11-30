@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.svg text
+*.json text
+*.yml text
+*.yaml text
+*.md text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.zstd binary
