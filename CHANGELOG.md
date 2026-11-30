@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-30
+
+### Added
+
+- **Delete session** action in the Session `…` menu, offered only while the
+  Session is archived.
+- Host deletion core that moves the Session's own log directory into
+  `<DSH_HOME>/_trash/archive-session-delete-<timestamp>/`, detaches it from its
+  workspace, clears the archive bit, and publishes `api-session/removed`.
+- Authenticated exact route `POST /api/archive-session-delete/delete`, reachable
+  only by an owner browser peer.
+- Localized labels, failure reasons, and success toast in English and Chinese.
+- Host test suite covering the archive gate, live-session refusal, directory
+  shape guards, ghost entries, partial bookkeeping failures, and the route.
+
+### Changed
+
+- The archived-only rule is enforced on the Host as well as in the menu, not
+  only in the browser.
+
+### Fixed
+
+- Deleting an archived Session whose log was already gone now clears the
+  archive entry instead of failing.
+- A failed bookkeeping step after the log was moved no longer reports the whole
+  deletion as failed.
