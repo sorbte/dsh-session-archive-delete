@@ -17,9 +17,11 @@ import { basename, dirname, join } from 'node:path'
  * only by an owner peer, so the browser page authenticates through the normal
  * Host cookie, and an API or shared-link peer is refused before this code runs.
  */
-const ROUTE = '/api/archive-session-delete/delete'
+const ROUTE = '/api/dsh-session-archive-delete/delete'
 /** Harness-home child holding moved Session directories. */
 const TRASH_DIR = '_trash'
+/** Stable on-disk trash batch prefix, kept for existing batches; do not rename. */
+const TRASH_BATCH_PREFIX = 'archive-session-delete-'
 /** Session ids are single safe wire tokens; anything else never reaches the filesystem. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 /** One canonical generation file inside a Session directory. */
@@ -44,12 +46,12 @@ export function apply(ctx) {
       } catch {
         return Response.json({
           ok: false,
-          error: { code: 'archive-delete/bad-request', message: 'the request body is not JSON' },
+          error: { code: 'dsh-session-archive-delete/bad-request', message: 'the request body is not JSON' },
         }, { status: 400 })
       }
       return Response.json(await deleteArchivedSession(ctx, payload))
     },
-  }), 'archive-session-delete: delete route')
+  }), 'dsh-session-archive-delete: delete route')
 }
 
 /**
@@ -61,30 +63,30 @@ export function apply(ctx) {
 export async function deleteArchivedSession(ctx, payload) {
   const sessionId = payload !== null && typeof payload === 'object' ? payload.sessionId : undefined
   if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
-    return failure('archive-delete/invalid-session', 'the request does not name a valid Session id')
+    return failure('dsh-session-archive-delete/invalid-session', 'the request does not name a valid Session id')
   }
   if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
-    return failure('archive-delete/not-archived', `Session '${sessionId}' is not archived; only archived Sessions can be deleted`)
+    return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is not archived; only archived Sessions can be deleted`)
   }
   if (ctx.sessions.get(sessionId) !== undefined) {
-    return failure('archive-delete/session-live', `Session '${sessionId}' is still loaded; close it and try again`)
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' is still loaded; close it and try again`)
   }
 
   let directory
   try {
     directory = await sessionDirectoryOf(ctx, sessionId)
   } catch (error) {
-    return failure('archive-delete/unreadable', errorMessage(error))
+    return failure('dsh-session-archive-delete/unreadable', errorMessage(error))
   }
 
   // Re-read the two gates immediately before touching the filesystem: an
   // unarchive or resume that landed while the metadata read was in flight must
   // win over this deletion.
   if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
-    return failure('archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
+    return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
   }
   if (ctx.sessions.get(sessionId) !== undefined) {
-    return failure('archive-delete/session-live', `Session '${sessionId}' is loaded again; try later`)
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' is loaded again; try later`)
   }
 
   let trashed = false
@@ -92,7 +94,7 @@ export async function deleteArchivedSession(ctx, payload) {
     try {
       trashed = await moveToTrash(directory) !== undefined
     } catch (error) {
-      return failure('archive-delete/delete-failed', errorMessage(error))
+      return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
     }
   }
 
@@ -102,17 +104,17 @@ export async function deleteArchivedSession(ctx, payload) {
   try {
     await detachFromWorkspaces(ctx, sessionId)
   } catch (error) {
-    ctx.logger.warn(`archive-session-delete: could not detach '${sessionId}' from its workspace`, error)
+    ctx.logger.warn(`dsh-session-archive-delete: could not detach '${sessionId}' from its workspace`, error)
   }
   try {
     ctx.emit('api-session/removed', sessionId)
   } catch (error) {
-    ctx.logger.warn(`archive-session-delete: could not publish the removal of '${sessionId}'`, error)
+    ctx.logger.warn(`dsh-session-archive-delete: could not publish the removal of '${sessionId}'`, error)
   }
   try {
     await ctx.workspaceRegistry.unarchiveSession(sessionId)
   } catch (error) {
-    ctx.logger.warn(`archive-session-delete: deleted '${sessionId}' but could not clear its archive bit`, error)
+    ctx.logger.warn(`dsh-session-archive-delete: deleted '${sessionId}' but could not clear its archive bit`, error)
   }
   return { ok: true, value: { sessionId, trashed } }
 }
@@ -161,7 +163,7 @@ async function sessionDirectoryOf(ctx, sessionId) {
  */
 async function moveToTrash(directory) {
   if (await missing(directory)) return undefined
-  const root = join(dshHome(), TRASH_DIR, `archive-session-delete-${timestamp()}`)
+  const root = join(dshHome(), TRASH_DIR, `${TRASH_BATCH_PREFIX}${timestamp()}`)
   await mkdir(root, { recursive: true })
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const target = await unusedPath(root, basename(directory))
@@ -194,7 +196,7 @@ async function detachFromWorkspaces(ctx, sessionId) {
     try {
       await workspace.detachSession(sessionId)
     } catch (error) {
-      ctx.logger.warn(`archive-session-delete: could not detach '${sessionId}' from workspace '${workspace.id}'`, error)
+      ctx.logger.warn(`dsh-session-archive-delete: could not detach '${sessionId}' from workspace '${workspace.id}'`, error)
     }
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Host-side tests for the session-archive-delete bundle.
+ * Host-side tests for the dsh-session-archive-delete bundle.
  *
  * Every case runs against a throwaway DSH home so the suite never reads or
  * writes the real session store. Run with `npm test` (Node's built-in runner).
@@ -88,6 +88,8 @@ describe('deleteArchivedSession', () => {
     await assert.rejects(stat(directory), { code: 'ENOENT' })
     const batches = await readdir(join(home, '_trash'))
     assert.equal(batches.length, 1)
+    // The on-disk prefix is a stable identifier: existing trash batches keep it.
+    assert.ok(batches[0].startsWith('archive-session-delete-'), `unexpected trash batch name: ${batches[0]}`)
     assert.deepEqual(
       (await readdir(join(home, '_trash', batches[0], SESSION))).sort(),
       ['session.lock', 'session.v4.jsonl.zstd'],
@@ -104,7 +106,7 @@ describe('deleteArchivedSession', () => {
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
     assert.equal(result.ok, false)
-    assert.equal(result.error.code, 'archive-delete/not-archived')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/not-archived')
     await stat(logPath)
   })
 
@@ -114,7 +116,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/session-live')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/session-live')
     await stat(logPath)
   })
 
@@ -129,7 +131,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/not-archived')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/not-archived')
     await stat(logPath)
   })
 
@@ -144,7 +146,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/session-live')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/session-live')
     await stat(logPath)
   })
 
@@ -157,7 +159,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/unreadable')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/unreadable')
     await stat(logPath)
   })
 
@@ -181,7 +183,7 @@ describe('deleteArchivedSession', () => {
 
     for (const payload of [undefined, null, 'session-id', [SESSION]]) {
       const result = await deleteArchivedSession(ctx, payload)
-      assert.equal(result.error.code, 'archive-delete/invalid-session')
+      assert.equal(result.error.code, 'dsh-session-archive-delete/invalid-session')
     }
   })
 
@@ -206,7 +208,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/unreadable')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/unreadable')
     await stat(join(home, 'sessions', '--project--', SESSION, 'nested'))
   })
 
@@ -219,7 +221,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.equal(result.error.code, 'archive-delete/unreadable')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/unreadable')
     await stat(logPath)
   })
 
@@ -228,7 +230,7 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: INVALID })
 
-    assert.equal(result.error.code, 'archive-delete/invalid-session')
+    assert.equal(result.error.code, 'dsh-session-archive-delete/invalid-session')
   })
 
   test('clears bookkeeping for an archived ghost whose log is already gone', async () => {
@@ -269,10 +271,10 @@ describe('apply', () => {
 
     apply(ctx)
 
-    assert.equal(route.path, '/api/archive-session-delete/delete')
+    assert.equal(route.path, '/api/dsh-session-archive-delete/delete')
     assert.deepEqual(route.methods, ['POST'])
     assert.equal(route.requestBody, 'buffered')
-    const response = await route.fetch(new Request('http://host/api/archive-session-delete/delete', {
+    const response = await route.fetch(new Request('http://host/api/dsh-session-archive-delete/delete', {
       method: 'POST',
       body: JSON.stringify({ sessionId: SESSION }),
     }))
@@ -287,11 +289,11 @@ describe('apply', () => {
 
     apply(ctx)
 
-    const response = await route.fetch(new Request('http://host/api/archive-session-delete/delete', {
+    const response = await route.fetch(new Request('http://host/api/dsh-session-archive-delete/delete', {
       method: 'POST',
       body: 'not json',
     }))
     assert.equal(response.status, 400)
-    assert.equal((await response.json()).error.code, 'archive-delete/bad-request')
+    assert.equal((await response.json()).error.code, 'dsh-session-archive-delete/bad-request')
   })
 })

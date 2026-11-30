@@ -16,7 +16,8 @@ bundle patch。
 - **单击即删，不弹确认框。** 这是有意的：入口本身已被「归档」这一显式操作把关，
   删除也可以从回收站恢复。
 - **可恢复。** 会话自己的日志目录会被移动到本插件的回收站目录
-  `<DSH_HOME>/_trash/archive-session-delete-<时间戳>/`（默认 `~/.dsh/...`）。
+  `<DSH_HOME>/_trash/archive-session-delete-<时间戳>/`（默认 `~/.dsh/...`）；
+  `archive-session-delete-` 前缀是沿用早期版本的稳定磁盘标识，不会改名。
   DSH 不会管理、列出或清理这个目录；需要恢复时把目录移回原处即可，清空该目录可释放磁盘空间。
 - **不留悬空引用。** 删除会同时从工作区移除该会话、清除归档标记，并发布
   `api-session/removed`，当前页面据此移除该行。日志早已不存在的「幽灵」归档记录也会被同样清掉。
@@ -55,7 +56,7 @@ Profile 会记录指向本目录的链接，之后修改源码会在下一次重
 `ctx.workspaces.list` 快照的 `archivedSessionIds` 包含被点击的会话时，才会解析出这一个操作。
 
 操作把 `{ sessionId }` 以 POST 发到 Host 的
-`api/archive-session-delete/delete`（文档相对地址，带前缀部署的 GUI 也能正确解析）。
+`api/dsh-session-archive-delete/delete`（文档相对地址，带前缀部署的 GUI 也能正确解析）。
 这是共享 `/api` 通道上的 **精确 fetch 路由**，走正常的浏览器 Cookie 鉴权，
 且只有 owner peer 可达；其他 principal 在进入处理逻辑前就被拒绝。Host 端随后重新校验
 归档与驻留状态，确认解析出的目录正是该会话自己的目录，再移动到本插件的回收站目录。

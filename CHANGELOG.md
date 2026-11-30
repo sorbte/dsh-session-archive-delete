@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-30
+
+### Changed
+
+- Internal route, error codes, icon key, menu contribution and action ids, locale
+  namespace, and effect/logger prefixes now use the `dsh-session-archive-delete`
+  identity; the on-disk trash prefix is unchanged.
+
+### Removed
+
+- Unused menu `failureLabel`.
+
 ## [1.1.0] - 2026-11-30
 
 ### Changed

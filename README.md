@@ -18,9 +18,10 @@ and the bundle patch that mounts them.
 - **One click, no confirmation.** This is intentional: the row is already gated by
   archiving. Deletion is recoverable from this plugin's trash folder.
 - **Recoverable.** The Session's own log directory is moved to this plugin's trash folder,
-  `<DSH_HOME>/_trash/archive-session-delete-<timestamp>/` (default `~/.dsh/...`). DSH does
-  not manage, list, or clean that folder; move a directory back manually to restore it, or
-  clear the folder to reclaim the space.
+  `<DSH_HOME>/_trash/archive-session-delete-<timestamp>/` (default `~/.dsh/...`). The
+  `archive-session-delete-` prefix is a stable on-disk name kept from earlier versions.
+  DSH does not manage, list, or clean that folder; move a directory back manually to
+  restore it, or clear the folder to reclaim the space.
 - **No dangling references.** The action detaches the Session from its workspace, clears
   its archive bit, and publishes `api-session/removed` so the current page drops the row.
   A ghost archive entry whose log is already gone is cleaned the same way.
@@ -65,7 +66,7 @@ resolves to one action only while `ctx.workspaces.list` snapshot's `archivedSess
 contains the clicked Session.
 
 The action posts `{ sessionId }` to the document-relative URL
-`api/archive-session-delete/delete` (`POST /api/archive-session-delete/delete` on the
+`api/dsh-session-archive-delete/delete` (`POST /api/dsh-session-archive-delete/delete` on the
 Host), so a prefix-mounted GUI keeps working. That is an **exact fetch route** on the
 shared `/api` channel, so it is authenticated through the normal browser cookie and
 reachable only by an owner peer; other principals are refused before the handler runs.

@@ -13,12 +13,12 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    const NS = 'archiveSessionDelete'
+    const NS = 'dshSessionArchiveDelete'
     // Document-relative so a prefix-mounted Web GUI keeps working: the served
     // index carries `<base href="./">`, and the Desktop page resolves it under
     // its own dsh-app:// origin.
-    const ENDPOINT = 'api/archive-session-delete/delete'
-    const ICON_KEY = 'archive-session-delete.trash'
+    const ENDPOINT = 'api/dsh-session-archive-delete/delete'
+    const ICON_KEY = 'dsh-session-archive-delete.trash'
 
     const zh = {
       'menu.delete': '删除会话',
@@ -69,10 +69,10 @@ window.__ModuleLoader__.load({
      */
     function failureText(code, t) {
       switch (code) {
-        case 'archive-delete/not-archived': return t('error.notArchived')
-        case 'archive-delete/session-live': return t('error.sessionLive')
-        case 'archive-delete/unreadable': return t('error.unreadable')
-        case 'archive-delete/delete-failed': return t('toast.failed')
+        case 'dsh-session-archive-delete/not-archived': return t('error.notArchived')
+        case 'dsh-session-archive-delete/session-live': return t('error.sessionLive')
+        case 'dsh-session-archive-delete/unreadable': return t('error.unreadable')
+        case 'dsh-session-archive-delete/delete-failed': return t('toast.failed')
         default: return t('error.failed')
       }
     }
@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'contextMenus', 'workspaces', 'locale'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'archive-session-delete: dictionaries')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-session-archive-delete: dictionaries')
         const t = ctx.locale.bind(NS)
 
         ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
@@ -88,7 +88,7 @@ window.__ModuleLoader__.load({
         }, TrashIcon))
 
         ctx.effect(() => ctx.contextMenus.register({
-          id: 'archive-session-delete',
+          id: 'dsh-session-archive-delete',
           target: 'session',
           order: 700,
           observe: () => [ctx.workspaces.list, ctx.locale],
@@ -98,13 +98,12 @@ window.__ModuleLoader__.load({
             const sessionId = target.sessionId
             const title = typeof target.displayTitle === 'string' ? target.displayTitle.trim() : ''
             return [{
-              id: 'delete-archived-session',
+              id: 'delete-session',
               label: t('menu.delete'),
               icon: { key: ICON_KEY },
               danger: true,
               separatorBefore: true,
               afterContent: true,
-              failureLabel: t('toast.failed'),
               run: async () => {
                 let response
                 try {
@@ -143,7 +142,7 @@ window.__ModuleLoader__.load({
               },
             }]
           },
-        }), 'archive-session-delete: session menu')
+        }), 'dsh-session-archive-delete: session menu')
       },
     }
   },
