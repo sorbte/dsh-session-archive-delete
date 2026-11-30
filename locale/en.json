@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Delete archived sessions",
+    "description": "Adds \"Delete session\" to a Session's … menu. The item appears only for archived Sessions, so a Session that is still active cannot be deleted; choose View options → All conversations (show archived) or Archived only to see archived rows. Choosing it deletes at once, without a confirmation: the stored log moves to this plugin's own trash folder under <DSH_HOME>/_trash (DSH does not manage it), the row leaves the sidebar, and its archive entry is cleared. Recover a mistake from that folder, or clear it to reclaim the disk space."
+  }
+}
