@@ -2,10 +2,10 @@
 
 [中文说明](README.zh.md)
 
-A DeepSeek Harness (DSH) bundle that adds one action — **Delete session** — to a
-Session's `…` menu. The action is offered **only for archived Sessions**. It removes
-the Session's stored log and every reference to it, so the sidebar row disappears
-immediately.
+A DeepSeek Harness (DSH) bundle — package `dsh-session-archive-delete` — that adds one
+action — **Delete session** — to a Session's `…` menu. The action is offered **only for
+archived Sessions**. It removes the Session's stored log and every reference to it, so the
+sidebar row disappears immediately.
 
 The plugin is a local bundle: a Host half (`host.js`), a browser half (`client.js`),
 and the bundle patch that mounts them.
@@ -41,7 +41,7 @@ and the bundle patch that mounts them.
 
 1. Clone or copy this repository to a stable directory on the machine.
 2. Open **Settings → Plugins → Add plugin** and pick the cloned directory.
-3. Enable `@local/session-archive-delete` if it is not enabled yet.
+3. Enable `dsh-session-archive-delete` if it is not enabled yet.
 4. If the menu row does not appear, reload the page once.
 
 **From a shell / automation**
@@ -89,7 +89,7 @@ Layout:
 |---|---|
 | `host.js` | Host bundle entry: route registration and the deletion core |
 | `client.js` | Browser bundle: menu contribution, icon, locale, toast feedback |
-| `cordis.patch.yml` | Loader patch that inserts the `session-archive-delete` row |
+| `cordis.patch.yml` | Loader patch that inserts the `dsh-session-archive-delete` row |
 | `locale/{en,zh}.json` | Plugin-manager title and description |
 | `test/host.test.mjs` | Host test suite against a throwaway DSH home |
 | `icon.svg` | Plugin-manager artwork |

@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
+### Changed
+
+- Renamed the bundle and repository to `dsh-session-archive-delete`; the previous
+  `@local/session-archive-delete` package identity is retired, so install the new
+  directory and remove the old bundle if it is still listed.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added

@@ -8,7 +8,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: '@local/session-archive-delete',
+  id: 'dsh-session-archive-delete',
   factory(require) {
     const React = require('react')
     const h = React.createElement

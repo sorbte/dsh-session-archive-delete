@@ -2,8 +2,9 @@
 
 [English](README.md)
 
-一个 DeepSeek Harness（DSH）插件包，在会话的「…」菜单里增加一个 **删除会话** 操作。
-该操作 **只对已归档的会话** 出现，删除后会移除会话的日志与所有引用，侧边栏里的行立即消失。
+一个 DeepSeek Harness（DSH）插件包——包名 `dsh-session-archive-delete`——在会话的「…」
+菜单里增加一个 **删除会话** 操作。该操作 **只对已归档的会话** 出现，删除后会移除会话的
+日志与所有引用，侧边栏里的行立即消失。
 
 插件是本地 bundle：包含 Host 端（`host.js`）、浏览器端（`client.js`）和把它们挂载起来的
 bundle patch。
@@ -33,7 +34,7 @@ bundle patch。
 
 1. 把本仓库 clone 或复制到机器上一个固定目录。
 2. 打开 **设置 → 插件 → 添加插件**，选择该目录。
-3. 如未启用，启用 `@local/session-archive-delete`。
+3. 如未启用，启用 `dsh-session-archive-delete`。
 4. 如果菜单项没出现，刷新一次页面。
 
 **脚本 / 自动化**
@@ -75,7 +76,7 @@ npm run check   # 检查两端的语法
 |---|---|
 | `host.js` | Host 入口：路由注册与删除核心 |
 | `client.js` | 浏览器端：菜单项、图标、文案、Toast 反馈 |
-| `cordis.patch.yml` | 插入 `session-archive-delete` 行的 Loader patch |
+| `cordis.patch.yml` | 插入 `dsh-session-archive-delete` 行的 Loader patch |
 | `locale/{en,zh}.json` | 插件管理器的标题与描述 |
 | `test/host.test.mjs` | 针对临时 DSH 主目录的 Host 测试 |
 | `icon.svg` | 插件管理器图标 |
