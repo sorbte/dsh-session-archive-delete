@@ -1,5 +1,8 @@
 # Delete archived sessions
 
+[![ci](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [中文说明](README.zh.md)
 
 A DeepSeek Harness (DSH) bundle — package `dsh-session-archive-delete` — that adds one
@@ -40,7 +43,9 @@ and the bundle patch that mounts them.
 
 **From the app (recommended)**
 
-1. Clone or copy this repository to a stable directory on the machine.
+1. Clone this repository:
+   `git clone git@github.com:sorbte/dsh-session-archive-delete.git`
+   (or `https://github.com/sorbte/dsh-session-archive-delete.git`).
 2. Open **Settings → Plugins → Add plugin** and pick the cloned directory.
 3. Enable `dsh-session-archive-delete` if it is not enabled yet.
 4. If the menu row does not appear, reload the page once.

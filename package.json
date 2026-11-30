@@ -14,6 +14,14 @@
   ],
   "license": "MIT",
   "author": "start",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sorbte/dsh-session-archive-delete.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sorbte/dsh-session-archive-delete/issues"
+  },
+  "homepage": "https://github.com/sorbte/dsh-session-archive-delete#readme",
   "engines": {
     "node": ">=20.11.0",
     "dsh": ">=0.2.2-rc.5"

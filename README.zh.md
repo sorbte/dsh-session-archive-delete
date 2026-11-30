@@ -1,5 +1,8 @@
 # 删除归档会话
 
+[![ci](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [English](README.md)
 
 一个 DeepSeek Harness（DSH）插件包——包名 `dsh-session-archive-delete`——在会话的「…」
@@ -33,7 +36,9 @@ bundle patch。
 
 **在应用里（推荐）**
 
-1. 把本仓库 clone 或复制到机器上一个固定目录。
+1. clone 本仓库：
+   `git clone git@github.com:sorbte/dsh-session-archive-delete.git`
+   （或 `https://github.com/sorbte/dsh-session-archive-delete.git`）。
 2. 打开 **设置 → 插件 → 添加插件**，选择该目录。
 3. 如未启用，启用 `dsh-session-archive-delete`。
 4. 如果菜单项没出现，刷新一次页面。
