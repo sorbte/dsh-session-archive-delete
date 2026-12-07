@@ -3,12 +3,15 @@
  *
  * One authenticated fetch route serves the Session menu item. It refuses a
  * Session that is not archived and a Session the store still holds live, then
- * moves the Session's own log directory into the harness trash and drops its
- * archive bit, workspace account, and Client-side list row. The Session
- * persistence seam has no deletion API, so the directory move is the deletion.
+ * permanently deletes the Session's own log directory and drops its archive
+ * bit, workspace account, and Client-side list row. The Session persistence
+ * seam has no deletion API, so removing the directory is the deletion.
+ *
+ * Nothing is kept for recovery: archiving is the reversible step, deletion is
+ * final. Batches written by 1.x releases are swept once the delete succeeds.
  */
 
-import { cp, mkdir, readdir, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { readdir, rm, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -18,10 +21,10 @@ import { basename, dirname, join } from 'node:path'
  * Host cookie, and an API or shared-link peer is refused before this code runs.
  */
 const ROUTE = '/api/dsh-session-archive-delete/delete'
-/** Harness-home child holding moved Session directories. */
-const TRASH_DIR = '_trash'
-/** Stable on-disk trash batch prefix, kept for existing batches; do not rename. */
-const TRASH_BATCH_PREFIX = 'archive-session-delete-'
+/** Legacy trash folder under the harness home; 1.x moved deleted logs there. */
+const LEGACY_TRASH_DIR = '_trash'
+/** Stable on-disk batch prefix of that legacy trash folder. */
+const LEGACY_TRASH_BATCH = 'archive-session-delete-'
 /** Session ids are single safe wire tokens; anything else never reaches the filesystem. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 /** One canonical generation file inside a Session directory. */
@@ -89,10 +92,16 @@ export async function deleteArchivedSession(ctx, payload) {
     return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' has work running again; try later`)
   }
 
-  let trashed = false
+  let deleted = false
   if (directory !== undefined) {
+    // A 1.x trash copy of this Session is deleted alongside it; another
+    // Session's copy is never touched.
+    const archivedStill = ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
+    if (!archivedStill) {
+      return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
+    }
     try {
-      trashed = await moveToTrash(directory) !== undefined
+      deleted = await deleteSessionDirectory(directory)
     } catch (error) {
       return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
     }
@@ -116,7 +125,12 @@ export async function deleteArchivedSession(ctx, payload) {
   } catch (error) {
     ctx.logger.warn(`dsh-session-archive-delete: deleted '${sessionId}' but could not clear its archive bit`, error)
   }
-  return { ok: true, value: { sessionId, trashed } }
+  try {
+    await removeLegacyCopies(ctx, sessionId)
+  } catch (error) {
+    ctx.logger.warn('dsh-session-archive-delete: could not clear the legacy trash folder', error)
+  }
+  return { ok: true, value: { sessionId, deleted } }
 }
 
 /**
@@ -178,68 +192,95 @@ async function sessionDirectoryOf(ctx, sessionId) {
 }
 
 /**
- * Move one Session directory under the harness trash so the deletion is recoverable.
+ * Remove one Session directory for good.
+ * The recursive delete also covers a Session the page still has open: the
+ * runtime opens logs with delete sharing, so the unlink succeeds and the file
+ * disappears from the store while the open handle drains.
  * @param directory - materialized Session directory.
- * @returns the path the directory now occupies, or undefined when it disappeared.
+ * @returns true when it was removed, false when it had already vanished.
  */
-async function moveToTrash(directory) {
-  if (await missing(directory)) return undefined
-  const root = join(dshHome(), TRASH_DIR, `${TRASH_BATCH_PREFIX}${timestamp()}`)
-  await mkdir(root, { recursive: true })
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const target = await unusedPath(root, basename(directory))
-    try {
-      await rename(directory, target)
-      return target
-    } catch (error) {
-      if (isMissing(error)) return undefined
-      if (isCrossDevice(error)) {
-        // A configured harness home on another volume cannot be renamed across.
-        await cp(directory, target, { recursive: true, preserveTimestamps: true })
-        await rm(directory, { recursive: true, force: true })
-        return target
-      }
-      // A resident Session keeps its log open, which forbids renaming the
-      // directory on Windows. Moving the files themselves follows the open
-      // handle, so the log leaves the Session store without a DSH restart.
-      if (isLocked(error)) return moveFilesToTrash(directory, target)
-      // Another delete claimed this name first; pick the next free one.
-      if (!isCollision(error)) throw error
-    }
-  }
-  throw new Error(`could not find a free trash path for '${directory}'`)
+async function deleteSessionDirectory(directory) {
+  if (await missing(directory)) return false
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 })
+  return true
 }
 
 /**
- * Move every file of one Session directory into its trash target, then remove
- * the emptied directory. Used when the directory rename is refused because the
- * resident Session still holds a file open; the open handle follows the moved
- * file, so later writes land in the trash instead of recreating the log.
- * @param directory - Session directory to empty.
- * @param target - already-reserved trash directory for this Session.
- * @returns the target directory.
+ * Remove the 1.x trash copies of the Session being deleted.
+ * 1.x moved a deleted Session's directory into `<DSH_HOME>/_trash/<batch>/` and
+ * left it there. Deleting this Session should not leave its own copies behind,
+ * but it must not touch another Session's copy either — the user confirmed only
+ * this one. So only entries named after this Session are removed, and a batch
+ * (or `_trash` itself) goes away only once it is empty.
+ * @param ctx - Host context; only `logger` is used.
+ * @param sessionId - validated Session id.
+ * @returns how many copies were removed.
  */
-async function moveFilesToTrash(directory, target) {
-  await mkdir(target, { recursive: true })
-  const moved = []
+export async function removeLegacyCopies(ctx, sessionId) {
+  const root = join(dshHome(), LEGACY_TRASH_DIR)
+  let batches
   try {
-    for (const name of await readdir(directory)) {
-      await rename(join(directory, name), join(target, name))
-      moved.push(name)
-    }
-    await rmdir(directory)
-    return target
+    batches = await readdir(root, { withFileTypes: true })
   } catch (error) {
-    // Roll the moved files back so a failed attempt never splits one log.
-    for (const name of moved.reverse()) {
+    if (!isMissing(error)) {
+      ctx.logger.warn(`dsh-session-archive-delete: could not read '${root}'`, error)
+    }
+    return 0
+  }
+  let removed = 0
+  for (const batch of batches) {
+    if (!batch.isDirectory() || !batch.name.startsWith(LEGACY_TRASH_BATCH)) continue
+    const batchPath = join(root, batch.name)
+    let entries
+    try {
+      entries = await readdir(batchPath)
+    } catch (error) {
+      ctx.logger.warn(`dsh-session-archive-delete: could not read legacy batch '${batch.name}'`, error)
+      continue
+    }
+    let remaining = entries.length
+    for (const name of entries) {
+      if (!isLegacyCopyOf(name, sessionId)) continue
       try {
-        await rename(join(target, name), join(directory, name))
-      } catch {
-        // Best effort: the caller reports the original failure.
+        await rm(join(batchPath, name), { recursive: true, force: true, maxRetries: 3, retryDelay: 40 })
+        remaining -= 1
+        removed += 1
+      } catch (error) {
+        ctx.logger.warn(`dsh-session-archive-delete: could not clear legacy copy '${batch.name}/${name}'`, error)
       }
     }
-    throw error
+    if (remaining === 0) {
+      try {
+        // rmdir, not rm: it refuses a directory that gained an entry meanwhile.
+        await rmdir(batchPath)
+      } catch {
+        // Another writer added an entry between the listing and the removal.
+      }
+    }
   }
+  if (removed > 0) {
+    // Drop the folder itself once it holds nothing else; a foreign entry keeps it.
+    try {
+      await rmdir(root)
+    } catch {
+      // Still populated by something this plugin does not own.
+    }
+  }
+  return removed
+}
+
+/**
+ * Whether a 1.x trash entry names this Session.
+ * 1.x reused the Session id as the directory name inside a per-delete batch, and
+ * suffixed a collision twin with `-2`, `-3`, … in the same batch.
+ * @param name - one entry inside a legacy batch.
+ * @param sessionId - validated Session id.
+ * @returns true when the entry is a copy of this Session.
+ */
+function isLegacyCopyOf(name, sessionId) {
+  if (name === sessionId) return true
+  if (!name.startsWith(`${sessionId}-`)) return false
+  return /^[0-9]+$/.test(name.slice(sessionId.length + 1))
 }
 
 /**
@@ -264,47 +305,9 @@ function dshHome() {
   return configured !== undefined && configured.trim().length > 0 ? configured : join(homedir(), '.dsh')
 }
 
-/** Local `YYYYMMDD-HHmmss`, one trash batch per invocation. */
-function timestamp(now = new Date()) {
-  const pad = value => String(value).padStart(2, '0')
-  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
-    + `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-}
-
-/** A free child path, so two deletes in one second cannot collide. */
-async function unusedPath(root, name) {
-  let candidate = join(root, name)
-  for (let index = 2; ; index += 1) {
-    try {
-      await stat(candidate)
-    } catch (error) {
-      if (isMissing(error)) return candidate
-      throw error
-    }
-    candidate = join(root, `${name}-${index}`)
-  }
-}
-
 /** Whether a filesystem observation means "nothing is there". */
 function isMissing(error) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
-}
-
-/** Whether a directory rename lost a race for its target name. */
-function isCollision(error) {
-  if (!(error instanceof Error) || !('code' in error)) return false
-  return error.code === 'EEXIST' || error.code === 'ENOTEMPTY'
-}
-
-/** Whether a directory rename was refused because a resident process holds a file open. */
-function isLocked(error) {
-  if (!(error instanceof Error) || !('code' in error)) return false
-  return error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'EBUSY'
-}
-
-/** Whether a rename crossed a filesystem boundary. */
-function isCrossDevice(error) {
-  return error instanceof Error && 'code' in error && error.code === 'EXDEV'
 }
 
 /** Whether a path no longer exists. */

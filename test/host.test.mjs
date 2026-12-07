@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
@@ -78,22 +78,16 @@ function fakeContext({ archived = [SESSION], location } = {}) {
 }
 
 describe('deleteArchivedSession', () => {
-  test('moves an archived Session into the trash and clears its bookkeeping', async () => {
-    const { directory, logPath } = await createSession()
-    const { ctx, calls } = fakeContext({ location: logPath })
+  test('deletes an archived Session and clears its bookkeeping', async () => {
+    const { directory } = await createSession()
+    const { ctx, calls } = fakeContext({ location: join(directory, 'session.v4.jsonl.zstd') })
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.deepEqual(result, { ok: true, value: { sessionId: SESSION, trashed: true } })
+    assert.deepEqual(result, { ok: true, value: { sessionId: SESSION, deleted: true } })
     await assert.rejects(stat(directory), { code: 'ENOENT' })
-    const batches = await readdir(join(home, '_trash'))
-    assert.equal(batches.length, 1)
-    // The on-disk prefix is a stable identifier: existing trash batches keep it.
-    assert.ok(batches[0].startsWith('archive-session-delete-'), `unexpected trash batch name: ${batches[0]}`)
-    assert.deepEqual(
-      (await readdir(join(home, '_trash', batches[0], SESSION))).sort(),
-      ['session.lock', 'session.v4.jsonl.zstd'],
-    )
+    // Nothing is kept for recovery: a deletion leaves no trash folder behind.
+    await assert.rejects(stat(join(home, '_trash')), { code: 'ENOENT' })
     assert.deepEqual(calls.detached, [SESSION])
     assert.deepEqual(calls.unarchived, [SESSION])
     assert.deepEqual(calls.emitted, [['api-session/removed', SESSION]])
@@ -110,23 +104,19 @@ describe('deleteArchivedSession', () => {
     await stat(logPath)
   })
 
-  test('deletes a resident Session whose log is still held open', async () => {
+  test('deletes a Session whose log is still held open by another handle', async () => {
     const { directory, logPath } = await createSession()
     const { ctx } = fakeContext({ location: logPath })
-    // A process-resident Session keeps the log open. On Windows the directory
-    // rename is refused and the file-level fallback must move the log anyway.
+    // A resident Session keeps its log open. The store still has to lose the
+    // directory without a DSH restart: the runtime opens logs with delete
+    // sharing, so the recursive delete unlinks the log under the open handle.
     const handle = await open(logPath, 'a')
     try {
       const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
       assert.equal(result.ok, true)
-      assert.equal(result.value.trashed, true)
+      assert.equal(result.value.deleted, true)
       await assert.rejects(stat(directory), { code: 'ENOENT' })
-      const batches = await readdir(join(home, '_trash'))
-      assert.deepEqual(
-        (await readdir(join(home, '_trash', batches[0], SESSION))).sort(),
-        ['session.lock', 'session.v4.jsonl.zstd'],
-      )
     } finally {
       await handle.close()
     }
@@ -231,6 +221,7 @@ describe('deleteArchivedSession', () => {
       stat(join(home, 'sessions', '--project--', SESSION, 'Thumbs.db')),
       { code: 'ENOENT' },
     )
+    await assert.rejects(stat(logPath), { code: 'ENOENT' })
   })
 
   test('refuses a directory that contains a subdirectory', async () => {
@@ -270,9 +261,52 @@ describe('deleteArchivedSession', () => {
 
     const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
 
-    assert.deepEqual(result, { ok: true, value: { sessionId: SESSION, trashed: false } })
+    assert.deepEqual(result, { ok: true, value: { sessionId: SESSION, deleted: false } })
     assert.deepEqual(calls.unarchived, [SESSION])
     assert.deepEqual(calls.emitted, [['api-session/removed', SESSION]])
+  })
+
+  test('removes only this Session’s 1.x trash copies and leaves other Sessions alone', async () => {
+    const { logPath } = await createSession()
+    const other = 'session-99999999-8888-7777-6666-555555555555'
+    // One batch holds both Sessions; a second batch holds this Session again.
+    const shared = join(home, '_trash', 'archive-session-delete-20260101-000000')
+    await mkdir(join(shared, SESSION), { recursive: true })
+    await writeFile(join(shared, SESSION, 'session.v4.jsonl.zstd'), 'old-log')
+    await mkdir(join(shared, other), { recursive: true })
+    await writeFile(join(shared, other, 'session.v4.jsonl.zstd'), 'other-log')
+    const own = join(home, '_trash', 'archive-session-delete-20260102-000000')
+    await mkdir(join(own, SESSION), { recursive: true })
+    await writeFile(join(own, SESSION, 'session.v4.jsonl.zstd'), 'old-log')
+    const foreign = join(home, '_trash', 'another-plugin')
+    await mkdir(foreign, { recursive: true })
+    await writeFile(join(foreign, 'keep.txt'), 'keep')
+    const { ctx } = fakeContext({ location: logPath })
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.equal(result.ok, true)
+    // This Session's copies are gone…
+    await assert.rejects(stat(join(shared, SESSION)), { code: 'ENOENT' })
+    await assert.rejects(stat(own), { code: 'ENOENT' })
+    // …the other Session's copy and the foreign folder are untouched…
+    await stat(join(shared, other, 'session.v4.jsonl.zstd'))
+    await stat(join(foreign, 'keep.txt'))
+    // …and `_trash` survives because something still lives in it.
+    await stat(join(home, '_trash'))
+  })
+
+  test('drops the legacy batch and folder once nothing is left in them', async () => {
+    const { logPath } = await createSession()
+    const batch = join(home, '_trash', 'archive-session-delete-20260101-000000', SESSION)
+    await mkdir(batch, { recursive: true })
+    await writeFile(join(batch, 'session.v4.jsonl.zstd'), 'old-log')
+    const { ctx } = fakeContext({ location: logPath })
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.equal(result.ok, true)
+    await assert.rejects(stat(join(home, '_trash')), { code: 'ENOENT' })
   })
 
   test('still reports success when clearing the archive bit fails', async () => {
@@ -311,7 +345,7 @@ describe('apply', () => {
       body: JSON.stringify({ sessionId: SESSION }),
     }))
     assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), { ok: true, value: { sessionId: SESSION, trashed: true } })
+    assert.deepEqual(await response.json(), { ok: true, value: { sessionId: SESSION, deleted: true } })
   })
 
   test('rejects a body that is not JSON without touching the store', async () => {

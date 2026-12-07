@@ -1,0 +1,359 @@
+/* 页面外壳（模拟 DSH 桌面端的会话列表与对话区）与确认弹窗。
+ * 弹窗结构照安装版 Modal 原语：
+ *   dialog > content > (header > title + close, description, body) + footer
+ * 尺寸取自 index-CSAdOBx6.css 的 ._dialog_1ytzq_33 / ._header_1ytzq_71 /
+ * ._description_1ytzq_124 / ._body_1ytzq_99 / ._footer_1ytzq_141 与 ._button_1ulci_2。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg-base);
+  color: var(--label-primary);
+  font-family: var(--font-text);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 应用外壳（遮罩之下，只提供背景质感） ---------- */
+
+.app {
+  display: flex;
+  height: 100vh;
+}
+
+.side {
+  flex: none;
+  width: 280px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--sidebar-fill);
+  border-right: 0.5px solid var(--border-l1);
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 8px;
+  color: var(--label-secondary);
+}
+
+.side-head strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-primary);
+}
+
+.side-head .chevron {
+  color: var(--label-secondary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--label-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.row .dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  background: var(--border-l2);
+}
+
+.row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row.active {
+  background: var(--nav-item-active);
+  color: var(--label-primary);
+  font-weight: 500;
+}
+
+.row.active .dot {
+  background: var(--label-tertiary);
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 4px 8px;
+  color: var(--label-secondary);
+  font-size: 12px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 20px;
+  border-bottom: 0.5px solid var(--border-l1);
+  color: var(--label-secondary);
+}
+
+.topbar strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--label-primary);
+}
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 28px 32px;
+}
+
+.msg {
+  max-width: 620px;
+}
+
+.msg .who {
+  margin-bottom: 4px;
+  color: var(--label-secondary);
+  font-size: 12px;
+}
+
+.msg p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.msg .muted {
+  color: var(--label-secondary);
+}
+
+.composer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  margin: 0 32px 24px;
+  padding: 0 16px;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 0.5px var(--border-l2);
+  color: var(--label-secondary);
+  font-size: 14px;
+}
+
+/* ---------- 遮罩与弹窗（数值与 Modal 原语一致） ---------- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Desktop 的标题栏留白由宿主变量给出；浏览器里退回 24px。 */
+  padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px;
+}
+
+.mask {
+  position: absolute;
+  /* Desktop 顶部有原生标题栏，遮罩从它下面开始。 */
+  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
+  background: var(--bg-mask-1);
+  animation: fade var(--dur) var(--ease);
+}
+
+.dialog {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(380px, 100%);
+  padding: 0 0 24px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--bg-layer-2);
+  box-shadow: var(--elevation-prominent);
+  animation: fade var(--dur) var(--ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 22px 14px 12px 24px;
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--label-primary);
+  text-wrap: balance;
+}
+
+.close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label-secondary);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--interactive-bg-hover);
+}
+
+.close:active {
+  background: var(--interactive-bg-active);
+}
+
+.description {
+  margin: 0;
+  padding: 0 24px;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  color: var(--label-primary);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 20px;
+  padding: 0 24px;
+}
+
+.body .note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--label-secondary);
+}
+
+.body .status {
+  display: none;
+  margin: 0;
+  color: var(--label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 24px;
+}
+
+/* Button 原语：md 高 36、圆角 12、左右内边距 14、14/22；outline 用 0.5px 内描边。 */
+.btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--border-l3);
+  color: var(--label-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--interactive-bg-hover);
+}
+
+.btn:active {
+  background: var(--interactive-bg-active);
+}
+
+/* 破坏性确认＝Button 的 primary 变体（实心、无边框），底色重绑到 error；
+ * 对应 plugin-manager 弹窗里的 .dangerButton：
+ *   --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary)
+ *   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary) */
+.btn-danger {
+  background: var(--danger-fill);
+  color: var(--label-on-danger);
+  box-shadow: none;
+}
+
+/* 原语把 hover 与常态设成同一色，这里照做。 */
+.btn-danger:hover {
+  background: var(--danger-fill);
+}
+
+.btn:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--state-business);
+  outline-offset: 2px;
+}
+
+/* 正在删除：按钮按原语的禁用样式压到 40%，弹窗内出现状态行。 */
+[data-state='pending'] .btn,
+[data-state='pending'] .close {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+[data-state='pending'] .status {
+  display: block;
+}

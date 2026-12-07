@@ -23,5 +23,5 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Syntax check
         run: npm run check
-      - name: Host tests
+      - name: Tests
         run: npm test

@@ -4,12 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-07
+
+### Changed
+
+- **Deletion is permanent.** The action removes the Session's log directory instead of
+  moving it into this plugin's own trash folder, so a deleted Session no longer waits
+  for a manual cleanup before its disk space comes back. Archiving stays the reversible
+  step: only archived Sessions are offered, and an archived Session can be restored
+  before it is deleted.
+- Choosing **Delete session** now opens a centred confirmation dialog styled and measured
+  like the harness Modal — a 380 px panel, 28 px radius, 22/14/12/24 header padding, 24 px
+  body and footer padding, and a filled primary action rebound to the error colour, the
+  same treatment the plugin manager gives its uninstall confirmation. Cancel, Escape, the
+  close button and a click on the mask back out while no deletion is in flight; the row
+  itself no longer deletes anything, and a refused deletion is reported inside the dialog.
+- The route result reports `deleted` instead of `trashed`.
 
 ### Added
 
-- A 180 px PNG marketplace icon (`assets/icon-180.png`) for the awesome-dsh-plugin
-  listing, which requires a GitHub-hosted raster image.
+- A 180 px PNG marketplace icon (`assets/icon-180.png`) for listings that require a
+  GitHub-hosted raster image.
+- A 1.x trash copy of the Session being deleted is removed with it — and only that copy:
+  copies of other Sessions stay, and a batch (or `_trash` itself) is dropped only once it
+  is empty. Clearing the old folder wholesale stays a manual, deliberate step.
+
+### Removed
+
+- This plugin's trash folder, its recovery instructions, the cross-volume copy path, and
+  the file-by-file move fallback.
 
 ## [1.1.2] - 2026-11-30
 
@@ -24,7 +47,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Internal route, error codes, icon key, menu contribution and action ids, locale
+- Internal route, error codes, icon key, menu contribution id, locale
   namespace, and effect/logger prefixes now use the `dsh-session-archive-delete`
   identity; the on-disk trash prefix is unchanged.
 
