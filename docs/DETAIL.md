@@ -47,8 +47,8 @@ Selecting either entry stores `{ sessionId, title }` and mounts one dialog in
 `shell.overlay` — a centred 380 px panel with the harness Modal's metrics (28 px radius,
 22/14/12/24 header padding, 24 px body and footer padding, 20 px section gap) and its
 `--dsw-*` theme tokens, so it follows light and dark themes. The destructive action is an
-outline button whose text and 30 % border read the error colour, the way the harness draws
-its own destructive confirmations.
+outline button whose label reads the error colour; its border, hover wash and geometry stay
+the default ones, as in the harness's own destructive confirmations.
 
 - **Nothing is sent while it is open.** Only the destructive button posts; cancel,
   Escape, the close button, and a click on the mask back out.

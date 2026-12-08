@@ -69,9 +69,10 @@ window.__ModuleLoader__.load({
      * Dialog styles: structure and metrics copied from the harness Modal
      * (`._dialog_1ytzq_33`, `._header_1ytzq_71`, `._description_1ytzq_124`,
      * `._body_1ytzq_99`, `._footer_1ytzq_141`) and Button (`._button_1ulci_2`),
-     * with the destructive action kept as an outline button whose text and
-     * 30 % border read the error colour, the way the plugin manager's `.danger`
-     * rebinds an outline Button. Every colour is a
+     * with the destructive action kept as an outline button whose label reads
+     * the error colour — border, hover wash and all other geometry stay the
+     * default ones, the way the harness's own stop-and-archive confirmation
+     * draws it. Every colour is a
      * runtime `--dsw-*` token, so the dialog follows the active theme.
      *
      * `.dsd-row-action` is the row strip's own button: the 24 px target, the
@@ -112,9 +113,7 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-label-primary,#000);font-family:inherit;font-size:14px;line-height:22px}
 .dsd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))}
 .dsd-btn:disabled{cursor:not-allowed;opacity:.4}
-.dsd-danger{background:transparent;color:var(--dsw-alias-state-error-primary,#e00);
-  box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}
-.dsd-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
+.dsd-danger{color:var(--dsw-alias-state-error-primary,#e00)}
 .dsd-btn:focus-visible,.dsd-close:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#369);
   outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.dsd-mask,.dsd-dialog{animation:none}}

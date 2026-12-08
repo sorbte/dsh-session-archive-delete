@@ -326,22 +326,19 @@ body {
   background: var(--interactive-bg-active);
 }
 
-/* 破坏性确认＝Button 的 outline 变体 + error 字色，描边取 30% 的 error，hover 是 8% 的
- * error 洗色；对应 plugin-manager 的 .danger：
- *   color: var(--dsw-alias-state-error-primary)
- *   --dsh-button-outline-color: color-mix(in srgb, error 30%, transparent)
- *   --dsw-alias-interactive-bg-hover: color-mix(in srgb, error 8%, transparent) */
+/* 破坏性确认＝Button 的 outline 变体，只把文字换成 error 色；描边、hover 洗色和其它几何
+ * 都用默认值。对应 workspace 归档确认弹窗里的 .deleteAction：
+ *   .deleteAction:not(:disabled) { color: var(--dsw-alias-state-error-primary) } */
 .btn-danger {
   color: var(--state-error);
-  box-shadow: inset 0 0 0 0.5px var(--danger-outline);
 }
 
 .btn-danger:hover {
-  background: var(--danger-wash);
+  background: var(--interactive-bg-hover);
 }
 
 .btn-danger:active {
-  background: var(--danger-wash);
+  background: var(--interactive-bg-active);
 }
 
 .btn:focus-visible,

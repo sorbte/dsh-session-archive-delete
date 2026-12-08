@@ -30,10 +30,6 @@
   /* 状态 */
   --state-error: rgb(236, 19, 19);
   --state-business: rgb(65, 118, 230);
-  /* 破坏性确认＝outline 按钮 + error 字色，描边取 30% 的 error，hover 是 8% 的 error 洗色。
-   * 与 plugin-manager 的 .danger 一致。 */
-  --danger-outline: color-mix(in srgb, var(--state-error) 30%, transparent);
-  --danger-wash: color-mix(in srgb, var(--state-error) 8%, transparent);
 
   /* 形状与层次 */
   --radius-xs: 4px;
