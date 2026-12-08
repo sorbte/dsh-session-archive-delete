@@ -16,7 +16,7 @@
   文件的情况下则拒绝删除，不会删一半。
 - Host 上只有一条已鉴权的路由。无需配置、不向外发请求、不需要构建。
 
-[English](README.md) · [完整手册](docs/DETAIL.md)
+[English](README.md) · [完整手册（英文）](docs/DETAIL.md)
 
 ## 工作方式
 
