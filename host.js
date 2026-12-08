@@ -103,7 +103,16 @@ export async function deleteArchivedSession(ctx, payload) {
     try {
       deleted = await deleteSessionDirectory(directory)
     } catch (error) {
-      return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
+      // A recursive delete can fail after it has already unlinked the log: on
+      // Windows the directory cannot be removed while another handle still holds
+      // the file, and the runtime answers EPERM/ENOTEMPTY. The log is what
+      // "deleted" means, so look before turning a finished deletion into an
+      // error and leaving the Session listed with its log gone.
+      if (await holdsSessionLog(directory)) {
+        return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
+      }
+      ctx.logger.warn(`dsh-session-archive-delete: deleted the log of '${sessionId}' but could not remove '${directory}'`, error)
+      deleted = true
     }
   }
 
@@ -223,6 +232,21 @@ async function deleteSessionDirectory(directory) {
   if (await missing(directory)) return false
   await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 })
   return true
+}
+
+/**
+ * Whether a Session directory still holds a Session log.
+ * @param directory - the Session's own directory.
+ * @returns true when at least one log file is still present.
+ */
+async function holdsSessionLog(directory) {
+  try {
+    const entries = await readdir(directory)
+    return entries.some(name => SESSION_LOG.test(name))
+  } catch (error) {
+    if (isMissing(error)) return false
+    throw error
+  }
 }
 
 /**

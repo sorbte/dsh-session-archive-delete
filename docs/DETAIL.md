@@ -118,6 +118,11 @@ already happened:
 3. clear the archive bit;
 4. sweep the legacy trash copies of this Session.
 
+A recursive delete that unlinks the log but cannot remove the directory — Windows refuses
+while another handle still holds the file — counts as deleted: the leftover directory is
+logged, and a later delete of the same Session removes it (an empty Session directory is
+accepted, see the gates).
+
 A warning in the Host log names the affected Session and the step that failed. Repeating
 the same delete from the UI is a safe way to retry the remaining steps when the log is
 already gone.

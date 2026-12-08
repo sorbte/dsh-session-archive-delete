@@ -33,6 +33,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   being refused as unreadable.
 - A linked (symlink or junction) Session directory is refused instead of unlinking the link
   and leaving the log in place.
+- A recursive delete that unlinks the log but cannot remove the directory (Windows, while
+  another handle still holds the file) now counts as deleted instead of failing and leaving
+  the Session listed with its log already gone.
 
 ### Changed
 
