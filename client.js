@@ -1,11 +1,13 @@
 /**
  * Browser half of the "delete archived Session" bundle.
  *
- * Adds one destructive row to the Session menu (the "…" popup and the
- * right-click menu), only while the Session is archived. Choosing it opens a
- * centred confirmation dialog — the same structure and metrics as the harness
- * Modal, with a filled primary action rebound to the error colour — and only
- * its confirmation asks the Host to delete the log.
+ * Offers the deletion in two places, both only while the Session is archived:
+ * one destructive row in the Session menu (the "…" popup and the right-click
+ * menu), and one icon button in the row's hover strip beside that trigger, so
+ * the usual case does not need the menu at all. Either one opens a centred
+ * confirmation dialog — the same structure and metrics as the harness Modal,
+ * with a filled primary action rebound to the error colour — and only its
+ * confirmation asks the Host to delete the log.
  */
 
 window.__ModuleLoader__.load({
@@ -22,6 +24,7 @@ window.__ModuleLoader__.load({
     const ENDPOINT = 'api/dsh-session-archive-delete/delete'
     const ICON_KEY = 'dsh-session-archive-delete.trash'
     const OVERLAY_KEY = 'dsh-session-archive-delete.confirm'
+    const ROW_ACTION_KEY = 'dsh-session-archive-delete.delete-session'
 
     const zh = {
       'menu.delete': '删除会话',
@@ -69,6 +72,13 @@ window.__ModuleLoader__.load({
      * with the destructive action filled the way the plugin manager's
      * `.dangerButton` rebinds primary to the error colour. Every colour is a
      * runtime `--dsw-*` token, so the dialog follows the active theme.
+     *
+     * `.dsd-row-action` is the row strip's own button: the 24 px target, the
+     * −4 px compensating margins, the radius and the resting grey of the
+     * harness row buttons (`._iconButton_*` in ui-workspace's
+     * `Rows.module.css`), so the delete icon sits on the same 29 px rhythm as
+     * archive and pin. Only the hover colour differs: error red says what the
+     * click does before it happens.
      */
     const CSS = `
 .dsd-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;
@@ -107,6 +117,11 @@ window.__ModuleLoader__.load({
 .dsd-btn:focus-visible,.dsd-close:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#369);
   outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.dsd-mask,.dsd-dialog{animation:none}}
+.dsd-row-action{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+  margin:-4px;padding:0;border:none;border-radius:var(--dsw-radius-xs,6px);background:transparent;cursor:pointer;
+  color:var(--dsw-alias-label-tertiary,#81858c)}
+@media (hover:hover){.dsd-row-action:hover{color:var(--dsw-alias-state-error-primary,#e00)}}
+.dsd-row-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#369);outline-offset:-2px}
 `
 
     /** One pending confirmation; the overlay component renders it while set. */
@@ -128,12 +143,34 @@ window.__ModuleLoader__.load({
       return () => { listeners.delete(listener) }
     }
 
-    /** Trash glyph sized for one menu row; inherits the row's danger color. */
-    function TrashIcon() {
+    /**
+     * Whether an element can take focus back after the dialog closes: still in
+     * the page, and rendered. A row's action strip stops rendering while the
+     * dialog holds focus and the row is no longer hovered, so the trigger
+     * captured before opening can fail both tests.
+     * @param element - captured focus target, or null when there was none.
+     * @returns true when focusing it would land somewhere visible.
+     */
+    function canRestoreFocus(element) {
+      return element !== null
+        && typeof element === 'object'
+        && element.isConnected === true
+        && typeof element.focus === 'function'
+        && typeof element.getClientRects === 'function'
+        && element.getClientRects().length > 0
+    }
+
+    /**
+     * Trash glyph; inherits the colour of whatever it sits in.
+     * @param props - `size` in px: 16 for a menu row, 14 beside the row's own
+     * actions, which use 14 px glyphs (the More trigger is the 16 px exception).
+     * @returns the glyph.
+     */
+    function TrashIcon({ size = 16 } = {}) {
       return h('svg', {
         viewBox: '0 0 24 24',
-        width: 16,
-        height: 16,
+        width: size,
+        height: size,
         fill: 'none',
         stroke: 'currentColor',
         strokeWidth: 1.7,
@@ -232,11 +269,74 @@ window.__ModuleLoader__.load({
           style.textContent = CSS
           document.head.append(style)
           return () => { style.remove() }
-        }, 'dsh-session-archive-delete: dialog styles')
+        }, 'dsh-session-archive-delete: row button and dialog styles')
 
         ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
           name: 'contextMenu.icon', key: ICON_KEY,
         }, TrashIcon))
+
+        /**
+         * Subscriptions one row button needs: the archive set decides whether
+         * the button is there at all, and the locale service decides its label,
+         * so a language switch updates a mounted row instead of waiting for the
+         * next unrelated render.
+         * @param onChange - invalidation callback the row subscribes with.
+         * @returns unsubscribe function releasing both.
+         */
+        const subscribeRow = (onChange) => {
+          const stopArchive = ctx.workspaces.list.subscribe(onChange)
+          const stopLocale = typeof ctx.locale.subscribe === 'function' ? ctx.locale.subscribe(onChange) : null
+          return () => {
+            stopArchive()
+            stopLocale?.()
+          }
+        }
+
+        /**
+         * Whether one Session is in the registry-global archive set.
+         * @param sessionId - Session to test.
+         * @returns true while the Session is archived.
+         */
+        const isArchivedSession = (sessionId) =>
+          ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)
+
+        /**
+         * The row's own delete button. It occupies the row's hover strip — the
+         * `sidebar.workspaces.session.row.action` list the built-in archive and
+         * pin buttons share — so an archived row offers deletion one click away
+         * instead of behind `…`. It renders only while the Session is archived,
+         * and it opens the same confirmation the menu row opens: nothing leaves
+         * the page before the user confirms there.
+         * @param props - the row's Session identity and its display title.
+         * @returns the icon button, or null for a Session that is not archived.
+         */
+        function SessionDeleteAction({ sessionId, displayTitle }) {
+          const archived = React.useSyncExternalStore(
+            subscribeRow,
+            () => isArchivedSession(sessionId),
+            () => isArchivedSession(sessionId),
+          )
+          if (!archived) return null
+          const title = typeof displayTitle === 'string' ? displayTitle.trim() : ''
+          const label = t('menu.delete')
+          return h('button', {
+            type: 'button',
+            className: 'dsd-row-action',
+            'aria-label': label,
+            onClick: () => { setPending({ sessionId, title }) },
+          }, h(TrashIcon, { size: 14 }))
+        }
+
+        // Order 300 places it after the built-in archive (100) and pin (200), so
+        // on an archived row — where pin renders nothing and archive reads as
+        // Unarchive — the trash sits last, right after Unarchive and furthest
+        // from the More trigger. Hoverless devices keep the strip but hide its
+        // quick actions, which is why the menu row stays.
+        ctx.slots.inject('sidebar.workspaces.session.row.action', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.row.action',
+          id: ROW_ACTION_KEY,
+          order: 300,
+        }, SessionDeleteAction))
 
         // A bundle that is unloaded and loaded again must not reopen a
         // confirmation the previous lifetime left behind.
@@ -255,18 +355,30 @@ window.__ModuleLoader__.load({
           const cancelRef = React.useRef(null)
           const dialogRef = React.useRef(null)
           const restoreRef = React.useRef(null)
+          const rowRef = React.useRef(null)
 
           React.useEffect(() => {
             if (request === null) return
-            restoreRef.current = document.activeElement
+            const active = document.activeElement
+            restoreRef.current = active
+            // Both entry points live in a strip that hides as soon as focus
+            // leaves the row, so the captured trigger may be unrenderable by the
+            // time this dialog closes. The row itself always is; keep it as the
+            // fallback so a keyboard user is not dropped on the document body.
+            rowRef.current = active !== null && typeof active.closest === 'function'
+              ? active.closest('[role="treeitem"]')
+              : null
             setBusy(false)
             setFailure(null)
             cancelRef.current?.focus()
             // Focus goes back where it came from when the dialog closes.
             return () => {
               const previous = restoreRef.current
+              const row = rowRef.current
               restoreRef.current = null
-              if (previous !== null && typeof previous.focus === 'function') previous.focus()
+              rowRef.current = null
+              if (canRestoreFocus(previous)) previous.focus()
+              else if (canRestoreFocus(row)) row.focus()
             }
           }, [request])
 
