@@ -236,17 +236,31 @@ async function deleteSessionDirectory(directory) {
 
 /**
  * Whether a Session directory still holds a Session log.
+ * A log that is open elsewhere can already be unlinked and answer `EPERM` or
+ * `ENOENT` on a stat while still being listed; that file does not keep the
+ * Session alive.
  * @param directory - the Session's own directory.
- * @returns true when at least one log file is still present.
+ * @returns true when a log file is still present and readable as a path.
  */
 async function holdsSessionLog(directory) {
+  let entries
   try {
-    const entries = await readdir(directory)
-    return entries.some(name => SESSION_LOG.test(name))
+    entries = await readdir(directory)
   } catch (error) {
     if (isMissing(error)) return false
     throw error
   }
+  for (const name of entries) {
+    if (!SESSION_LOG.test(name)) continue
+    try {
+      await lstat(join(directory, name))
+      return true
+    } catch (error) {
+      if (isMissing(error) || error.code === 'EPERM') continue
+      throw error
+    }
+  }
+  return false
 }
 
 /**

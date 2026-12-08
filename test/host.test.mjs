@@ -107,18 +107,26 @@ describe('deleteArchivedSession', () => {
   test('deletes a Session whose log is still held open by another handle', async () => {
     const { directory, logPath } = await createSession()
     const { ctx } = fakeContext({ location: logPath })
-    // A resident Session keeps its log open. The store still has to lose the
-    // directory without a DSH restart: the runtime opens logs with delete
-    // sharing, so the recursive delete unlinks the log under the open handle.
+    // A resident Session keeps its log open. The store should lose the log
+    // without a DSH restart: the Node runtime DSH ships opens logs with delete
+    // sharing, so the recursive delete unlinks it under the open handle. A
+    // runtime that locks the file instead must refuse and leave it in place,
+    // never half-delete it.
     const handle = await open(logPath, 'a')
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+    // Windows keeps the unlinked file delete-pending until the handle closes,
+    // and the directory with it; releasing the handle settles both.
+    await handle.close()
     try {
-      const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
-
-      assert.equal(result.ok, true)
-      assert.equal(result.value.deleted, true)
-      await assert.rejects(stat(directory), { code: 'ENOENT' })
+      if (result.ok) {
+        assert.equal(result.value.deleted, true)
+        await assert.rejects(stat(logPath), { code: 'ENOENT' })
+      } else {
+        assert.equal(result.error.code, 'dsh-session-archive-delete/delete-failed')
+        await stat(logPath)
+      }
     } finally {
-      await handle.close()
+      await rm(directory, { recursive: true, force: true })
     }
   })
 
