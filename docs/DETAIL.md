@@ -221,6 +221,7 @@ agent-facing tool, no Host config schema, and no state beyond one pending confir
 |---|---|---|
 | No trash button and no menu item | the Session is not archived, or the archived filter hides its row | choose **All conversations (show archived)** or **Archived only** |
 | Neither entry appears on an archived row | the plugin was installed while the page was open | reload the page once |
+| Installing reports "cannot determine which package was installed" (无法从依赖变更中确定安装了哪一个包) | the bundle is already in the profile, so `pnpm add` left its dependency as it was and the manager's dependency diff named no new package | reload — a directory install is linked, so edits need no reinstall. To force a fresh install, remove the bundle first, then add it again |
 | Dialog reports "only archived sessions can be deleted" | the Session was unarchived between opening the menu and confirming | archive it again, or leave it |
 | Dialog reports "still has unfinished work" | a turn, subagent, job or scheduled task is running | wait for it to finish, then retry |
 | Dialog reports the log could not be read | the Session directory has a subdirectory, is a link, or has no Session log | inspect the directory under the project folder; nothing was deleted |

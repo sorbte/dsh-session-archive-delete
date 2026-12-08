@@ -58,6 +58,11 @@ If the menu entry or the row button does not appear, reload the page once: the b
 half is fetched when the page loads, so a plugin installed while the page is open is
 picked up on the next load.
 
+Already installed? Do not add it a second time: the manager compares the profile's
+dependencies before and after `pnpm add`, and re-adding a bundle that is already there can
+report *cannot determine which package was installed*. A directory install is linked, so
+edits take effect on reload; to force a fresh install, remove the bundle first.
+
 Nothing else to configure. The plugin has no settings, no agent tool, and no egress.
 
 ## Usage
