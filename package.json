@@ -1,9 +1,8 @@
 {
   "name": "dsh-session-archive-delete",
-  "version": "2.0.0",
-  "private": true,
+  "version": "2.1.0",
   "type": "module",
-  "description": "Delete archived Sessions in DeepSeek Harness: a Session-menu action that opens a confirmation styled to match the harness's own modal and then permanently removes the stored log.",
+  "description": "Delete archived Sessions in DeepSeek Harness: a trash button in the row's hover strip and a Session-menu action, either opening a confirmation styled to match the harness's own modal before permanently removing the stored log.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -27,6 +26,10 @@
     "url": "https://github.com/sorbte/dsh-session-archive-delete/issues"
   },
   "homepage": "https://github.com/sorbte/dsh-session-archive-delete#readme",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
   "engines": {
     "node": ">=20.11.0",
     "dsh": ">=0.2.2-rc.5"
@@ -50,8 +53,12 @@
     "locale/*.json",
     "icon.svg",
     "assets/icon-180.png",
+    "docs",
     "README.md",
     "README.zh.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
     "LICENSE"
   ],
   "dsh": {

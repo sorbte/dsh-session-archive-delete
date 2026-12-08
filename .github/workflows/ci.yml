@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -25,3 +26,21 @@ jobs:
         run: npm run check
       - name: Tests
         run: npm test
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # `npm publish --dry-run` passes over `"private": true`; this does not.
+      - name: Manifest can be published
+        run: |
+          node -e "const p=require('./package.json'); if (p.private) { console.error('package.json sets \"private\": true, which blocks npm publish'); process.exit(1) }"
+      # The tarball is what users install from npm; `files` is hand-maintained.
+      - name: Tarball carries the runtime
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e "const files=require('./pack.json')[0].files.map(f=>f.path);const need=['host.js','client.js','cordis.patch.yml','icon.svg','locale/en.json','locale/zh.json','README.md','LICENSE'];const missing=need.filter(name=>!files.includes(name));if(missing.length){console.error('missing from the tarball: '+missing.join(', '));process.exit(1)};console.log(files.length+' files in the tarball')"

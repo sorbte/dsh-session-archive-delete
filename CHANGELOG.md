@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- **A trash button on the archived row itself.** The action now also fills
+  `sidebar.workspaces.session.row.action` — the row's own hover strip, directly after its
+  Unarchive button and furthest from `…` — so deletion no longer needs the menu first. It
+  reuses the harness row-button metrics (24 px target, −4 px compensating margins, 14 px
+  glyph) and turns error red on hover; it renders only while the Session is archived and
+  opens the same confirmation as the menu row.
+- The menu row stays for keyboards, touch devices (which hide the strip's quick actions)
+  and the right-click menu, and both entries share one confirmation path.
+- Focus returns to the row it came from when a plain focus restore cannot — the strip that
+  holds both entry points stops rendering while the dialog is open.
+- `docs/DETAIL.md`: the manual for the gates, the route contract, every error code, the
+  bookkeeping steps and the internals.
+- `SECURITY.md` and `CONTRIBUTING.md`, and rewritten READMEs that follow the layout of this
+  project's other DSH documentation.
+- A CI packaging job: it fails when the npm tarball would miss a runtime file, or when
+  `package.json` would refuse to publish.
+
+### Fixed
+
+- An activity provider that answers with no list is treated as running work instead of
+  idle, so an unreadable answer can no longer allow a deletion.
+- A Session directory left empty by an interrupted deletion is removed on retry instead of
+  being refused as unreadable.
+- A linked (symlink or junction) Session directory is refused instead of unlinking the link
+  and leaving the log in place.
+
+### Changed
+
+- `package.json` drops `"private"` and pins `publishConfig` to the public npm registry, so
+  a publish does not target a registry mirror.
+
 ## [2.0.0] - 2026-12-07
 
 ### Changed
