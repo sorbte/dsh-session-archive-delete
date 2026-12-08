@@ -46,9 +46,11 @@ actions; the menu row is the path there, and it is also the keyboard path.
 Selecting either entry stores `{ sessionId, title }` and mounts one dialog in
 `shell.overlay` — a centred 380 px panel with the harness Modal's metrics (28 px radius,
 22/14/12/24 header padding, 24 px body and footer padding, 20 px section gap) and its
-`--dsw-*` theme tokens, so it follows light and dark themes.
+`--dsw-*` theme tokens, so it follows light and dark themes. The destructive action is an
+outline button whose text and 30 % border read the error colour, the way the harness draws
+its own destructive confirmations.
 
-- **Nothing is sent while it is open.** Only the filled destructive button posts; cancel,
+- **Nothing is sent while it is open.** Only the destructive button posts; cancel,
   Escape, the close button, and a click on the mask back out.
 - **Focus is trapped.** Tab cycles inside the dialog, focus cannot reach the page behind it,
   and closing restores the trigger — or the Session row when the trigger is no longer

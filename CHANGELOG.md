@@ -39,6 +39,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The destructive action in the confirmation dialog is an outline button with error-coloured
+  text and border, the way DSH draws its own destructive confirmations, instead of a filled
+  red button. Cancel remains a plain outline button.
 - `package.json` drops `"private"` and pins `publishConfig` to the public npm registry, so
   a publish does not target a registry mirror.
 

@@ -6,8 +6,8 @@
  * menu), and one icon button in the row's hover strip beside that trigger, so
  * the usual case does not need the menu at all. Either one opens a centred
  * confirmation dialog — the same structure and metrics as the harness Modal,
- * with a filled primary action rebound to the error colour — and only its
- * confirmation asks the Host to delete the log.
+ * with its destructive action outlined in the error colour, as the harness
+ * draws it — and only its confirmation asks the Host to delete the log.
  */
 
 window.__ModuleLoader__.load({
@@ -69,8 +69,9 @@ window.__ModuleLoader__.load({
      * Dialog styles: structure and metrics copied from the harness Modal
      * (`._dialog_1ytzq_33`, `._header_1ytzq_71`, `._description_1ytzq_124`,
      * `._body_1ytzq_99`, `._footer_1ytzq_141`) and Button (`._button_1ulci_2`),
-     * with the destructive action filled the way the plugin manager's
-     * `.dangerButton` rebinds primary to the error colour. Every colour is a
+     * with the destructive action kept as an outline button whose text and
+     * 30 % border read the error colour, the way the plugin manager's `.danger`
+     * rebinds an outline Button. Every colour is a
      * runtime `--dsw-*` token, so the dialog follows the active theme.
      *
      * `.dsd-row-action` is the row strip's own button: the 24 px target, the
@@ -111,9 +112,9 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-label-primary,#000);font-family:inherit;font-size:14px;line-height:22px}
 .dsd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06))}
 .dsd-btn:disabled{cursor:not-allowed;opacity:.4}
-.dsd-danger{background:var(--dsw-alias-state-error-primary,#e00);
-  color:var(--dsw-alias-label-primary-foreground,#fff);box-shadow:none}
-.dsd-danger:hover:not(:disabled){background:var(--dsw-alias-state-error-primary,#e00)}
+.dsd-danger{background:transparent;color:var(--dsw-alias-state-error-primary,#e00);
+  box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}
+.dsd-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
 .dsd-btn:focus-visible,.dsd-close:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#369);
   outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.dsd-mask,.dsd-dialog{animation:none}}
