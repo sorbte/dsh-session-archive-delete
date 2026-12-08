@@ -6,9 +6,9 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 
 import { apply, deleteArchivedSession } from '../host.js'
@@ -318,6 +318,55 @@ describe('deleteArchivedSession', () => {
 
     assert.equal(result.ok, true)
     assert.equal(calls.warned.length, 1)
+  })
+
+  test('treats an unreadable activity answer as running work', async () => {
+    const { logPath } = await createSession()
+    const { ctx } = fakeContext({ location: logPath })
+    // A provider that forgets to pass the list through resolves undefined.
+    ctx.waterfall = async () => undefined
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.equal(result.error.code, 'dsh-session-archive-delete/session-live')
+    await stat(logPath)
+  })
+
+  test('removes the empty directory an interrupted deletion left behind', async () => {
+    const directory = join(home, 'sessions', '--project--', SESSION)
+    await mkdir(directory, { recursive: true })
+    // No log file: a previous delete unlinked it but could not remove the
+    // directory while another handle still held it.
+    const { ctx, calls } = fakeContext({ location: join(directory, 'session.v4.jsonl.zstd') })
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.deepEqual(result, { ok: true, value: { sessionId: SESSION, deleted: true } })
+    await assert.rejects(stat(directory), { code: 'ENOENT' })
+    assert.deepEqual(calls.unarchived, [SESSION])
+  })
+
+  test('refuses a linked Session directory rather than unlinking only the link', async (t) => {
+    const outside = join(home, 'outside-session')
+    await mkdir(outside, { recursive: true })
+    const logPath = join(outside, 'session.v4.jsonl.zstd')
+    await writeFile(logPath, 'real-log')
+    const directory = join(home, 'sessions', '--project--', SESSION)
+    await mkdir(dirname(directory), { recursive: true })
+    try {
+      await symlink(outside, directory, 'junction')
+    } catch (error) {
+      t.skip(`this platform cannot create a directory link (${error.code ?? error.message})`)
+      return
+    }
+    const { ctx } = fakeContext({ location: join(directory, 'session.v4.jsonl.zstd') })
+
+    const result = await deleteArchivedSession(ctx, { sessionId: SESSION })
+
+    assert.equal(result.error.code, 'dsh-session-archive-delete/unreadable')
+    // The real log and the link both survive: nothing was removed.
+    await stat(logPath)
+    await stat(directory)
   })
 })
 

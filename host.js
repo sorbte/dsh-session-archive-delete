@@ -11,7 +11,7 @@
  * final. Batches written by 1.x releases are swept once the delete succeeds.
  */
 
-import { readdir, rm, rmdir, stat } from 'node:fs/promises'
+import { lstat, readdir, rm, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -147,7 +147,10 @@ async function sessionHasWork(ctx, sessionId) {
     const activity = await ctx.waterfall(
       'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
     )
-    return Array.isArray(activity) && activity.length > 0
+    // A provider that forgets to pass the list through returns undefined; an
+    // unreadable answer is treated as running work, like a throwing provider,
+    // because refusing is safer than deleting a log something still writes.
+    return !Array.isArray(activity) || activity.length > 0
   } catch (error) {
     ctx.logger.warn(`dsh-session-archive-delete: could not read the activity of '${sessionId}'`, error)
     return true
@@ -177,6 +180,18 @@ async function sessionDirectoryOf(ctx, sessionId) {
     // project directory in a flat layout or a filesystem root — never this Session.
     throw new Error(`refusing to delete '${directory}': it is not this Session's own directory`)
   }
+  let info
+  try {
+    info = await lstat(directory)
+  } catch (error) {
+    if (isMissing(error)) return undefined
+    throw error
+  }
+  // A link would be unlinked while its target survives, so the deletion would
+  // report success and leave the log in place.
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`refusing to delete '${directory}': it is not a directory this plugin may remove`)
+  }
   let entries
   try {
     entries = await readdir(directory, { withFileTypes: true })
@@ -184,10 +199,15 @@ async function sessionDirectoryOf(ctx, sessionId) {
     if (isMissing(error)) return undefined
     throw error
   }
-  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name)
-  if (entries.some(entry => entry.isDirectory()) || !files.some(name => SESSION_LOG.test(name))) {
-    throw new Error(`refusing to delete '${directory}': it does not hold exactly one Session log`)
+  if (entries.some(entry => entry.isDirectory())) {
+    throw new Error(`refusing to delete '${directory}': it contains a subdirectory`)
   }
+  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name)
+  if (files.length > 0 && !files.some(name => SESSION_LOG.test(name))) {
+    throw new Error(`refusing to delete '${directory}': it does not hold a Session log`)
+  }
+  // An empty directory is the leftover of a deletion whose rmdir was refused
+  // while another handle still held it; removing it finishes that deletion.
   return directory
 }
 
