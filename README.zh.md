@@ -1,121 +1,132 @@
 # dsh-session-archive-delete
 
-**在 DeepSeek Harness 里删除归档会话——用与 DSH 原生弹窗同规格的确认框，确认后永久删除。**
+[![CI](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20.11-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[![ci](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+永久删除 DeepSeek Harness 里**已归档**的会话：删除前先过一个与 DSH 原生 Modal 同规格的确认框。
 
-[English](README.md)
+- 会话行悬停时，`…` 旁边出现一个垃圾桶按钮；同一个操作仍留在「…」菜单和右键菜单里，
+  键盘和触屏照样能用。
+- 只对已归档会话出现。还在用的会话根本没有入口；页面就算硬发请求，Host 也会拒绝未归档的那一个。
+- 确认后删除该会话的日志目录和归档记录，行从列表里消失，不用刷新页面，也不用重启 DSH。
+- 删除是终局的，不留任何可恢复副本——想留着就先归档。
+- 还有未结束工作的会话会被拒绝并提示稍后重试；日志被别的句柄占着也能删，因为 DSH 打开日志时
+  允许删除共享。
+- Host 上只有一条已鉴权的路由。无需配置、不向外发请求、不需要构建。
 
-一个 DeepSeek Harness（DSH）插件包：在会话的「…」菜单里增加一个 **删除会话** 操作。
-该操作 **只对已归档的会话** 出现；确认之后，会话的日志与所有引用会被永久删除，
-侧边栏里的行立即消失。
+[English](README.md) · [完整手册](docs/DETAIL.md)
 
-插件是本地 bundle：包含 Host 端（`host.js`）、浏览器端（`client.js`）和把它们挂载起来的
-bundle patch。
+## 工作方式
 
-## 行为
+```mermaid
+flowchart LR
+  ROW["行上的垃圾桶按钮"] --> DIALOG{"确认框"}
+  MENU["… 菜单项"] --> DIALOG
+  DIALOG -->|确认| ROUTE["POST api/dsh-session-archive-delete/delete"]
+  ROUTE --> GATE{"已归档 · 空闲 · 目录归属"}
+  GATE -->|通过| DEL["删除日志目录<br/>清除归档与工作区记录"]
+  GATE -->|拒绝| NOTE["原因显示在确认框里"]
+  DEL --> GONE["该行从列表消失"]
+```
 
-- **两端都只认已归档。** 浏览器先检查归档集合再渲染菜单项，Host 端也会拒绝未归档会话；
-  未归档会话根本没有删除入口。
-- **先弹窗确认，再永久删除。** 点选菜单项会打开一个居中确认弹窗，尺寸、内边距、圆角、阴影
-  与 DSH 自己的 Modal 同规格：标题写明后果，正文补充「什么不会被删」，破坏性操作是弹窗里那个
-  实心主按钮（同插件管理器的卸载确认）。删除进行中以外的任何时候，取消、Esc、右上角关闭、
-  点遮罩都能退出。删除完成后日志目录被直接移除，不留任何可恢复副本——想留着就归档，
-  归档才是可逆的那一步。
-- **不留悬空引用。** 删除会同时从工作区移除该会话、清除归档标记，并发布
-  `api-session/removed`，当前页面据此移除该行。日志早已不存在的「幽灵」归档记录也会被同样清掉。
-- **无需重启。** 日志被另一个句柄占用也不阻止删除：DSH 打开日志时允许删除共享，
-  递归删除会在打开的文件句柄下直接解链。只有仍在运行工作的会话会被拒绝，并提示稍后重试。
-- **它自己在 1.x 回收站里的副本一并清掉。** 如果 1.x 曾把这个会话的目录挪进
-  `<DSH_HOME>/_trash/archive-session-delete-*`，那份副本会随删除一起消失；**其他会话的副本
-  保持原位**——确认框只授权了这一个会话。清空的批次（以及清空的 `_trash`）会被顺手删掉。
-- **只删除该会话自己的日志。** 子代理日志保留；派生缓存不再被读取，会话存储里的其他内容不动。
+两个入口用的是同一个归档集合：集合里没有这个会话时，行上不会多出按钮，菜单里也不会多出这一项，
+两边不会出现一个有、一个没有的情况。只有确认框会发请求——取消、Esc、右上角关闭、点遮罩都不发。
 
-## 环境要求
+## 快速开始
 
-- 带 Web UI 的 DeepSeek Harness（依赖 workspace 与 context-menu 插件）——按 0.2.2-rc.5 开发。
-- Node.js ≥ 20.11 只用于跑测试；插件本身运行在 DSH 自带运行时里。
+```powershell
+# 1. 安装到当前 DSH profile（二选一）
+#    A. 侧栏「插件 → 添加插件」选择本仓库目录
+#    B. plugin_manager install_bundle，target 指向本目录
 
-## 安装
+# 2. 让归档行显示出来
+#    会话列表 → 视图选项 → 全部对话（显示已归档），或 仅显示已归档
 
-**在应用里（推荐）**
+# 3. 删除一条
+#    悬停该行，点 `…` 旁边的垃圾桶按钮；或 `…` 菜单 → 删除会话
+```
 
-1. clone 本仓库：
-   `git clone git@github.com:sorbte/dsh-session-archive-delete.git`
-   （或 `https://github.com/sorbte/dsh-session-archive-delete.git`）。
-2. 打开 **设置 → 插件 → 添加插件**，选择该目录。
-3. 如未启用，启用 `dsh-session-archive-delete`。
-4. 如果菜单项没出现，刷新一次页面。
+如果菜单项或行内按钮没有出现，刷新一次页面：浏览器端是随页面加载取的，插件装在页面打开之后
+要等下一次加载才生效。
 
-**脚本 / 自动化**
-
-带 `plugin_manager` 工具的 agent 会话可用 `install_bundle` 安装同一目录。
-Profile 会记录指向本目录的链接，之后修改源码会在下一次重载时生效。
+不需要别的配置。这个插件没有设置项、没有给 agent 的工具、也不向外发任何请求。
 
 ## 使用
 
-1. 在会话列表打开 **视图选项**，选择 **全部对话（显示已归档）** 或 **仅显示已归档**。
-   归档行默认隐藏，所以这一步是必需的。
-2. 打开已归档会话的「…」菜单，选择 **删除会话**。
-3. 在弹窗里确认。日志被删除，出现成功提示，该行消失；被拒绝的情况（仍在运行、日志读不到、
-   已取消归档）会显示在弹窗里，弹窗不关闭。
+1. 打开 **视图选项**，选择 **全部对话（显示已归档）** 或 **仅显示已归档**。归档行默认隐藏，
+   所以这一步是必需的。
+2. 悬停在已归档的行上，点 `…` 旁边的垃圾桶按钮；或打开「…」菜单选择 **删除会话**。
+3. 在确认框里确认。日志被删除，出现成功提示，该行消失；被拒绝的情况会显示在确认框里，
+   弹窗不关闭，可以直接重试。
 
-想保留可恢复的余地就归档而不删除：已归档会话的日志会一直留着，随时可从归档筛选里恢复。
+想留可恢复的余地就归档而不删除：已归档会话的日志会一直留着，随时可以从归档筛选里恢复。
 
-## 实现说明
+## 安全说明
 
-浏览器端为 `session` 目标注册了一个 `contextMenus` 贡献项；只有当
-`ctx.workspaces.list` 快照的 `archivedSessionIds` 包含被点击的会话时，才会解析出这一个操作。
+- 请求打的是共享 `/api` 通道上的**精确 fetch 路由**
+  （`POST /api/dsh-session-archive-delete/delete`）。除了常规的 `/api` 准入，这类路由只有
+  owner peer 可达——API token 或分享链接都调不到；其他 principal 在进入处理逻辑前就被拒绝。
+- 请求体只有一个 `sessionId`，先按「单个安全路径段」校验，才会走到文件系统。
+- 解析出的目录必须正好是这个会话自己的目录，且里面只有一份会话日志、没有子目录；
+  不满足就拒绝，而不是硬删。
+- 删除前 Host 会立刻重新校验归档标记与运行状态：这期间发生的取消归档、新起的工作优先于删除。
+- 只动目标会话本身。子代理日志、附件、投影缓存、其他会话在旧回收站里的副本都不碰。
 
-操作先弹出确认弹窗；点弹窗上的破坏性按钮才把 `{ sessionId }` 以 POST 发到 Host 的
-`api/dsh-session-archive-delete/delete`（文档相对地址，带前缀部署的 GUI 也能正确解析）。
-这是共享 `/api` 通道上的 **精确 fetch 路由**，走正常的浏览器 Cookie 鉴权，
-且只有 owner peer 可达；其他 principal 在进入处理逻辑前就被拒绝。Host 端随后重新校验
-归档与驻留状态，确认解析出的目录正是该会话自己的目录，再删除它。
+## 兼容性
 
-`api-session/removed` 正是 Session 控制器在销毁会话时发布的事件，因此页面走的是既有路径，
-而不是私有通道。
+- 带 Web UI 的 DeepSeek Harness，按 **0.2.2-rc.5** 开发与测试。包里有 `dsh.bundle` 与
+  `dsh.client`（依赖 workspace 与 context-menu 两个客户端插件）。
+- Node.js ≥ 20.11 只用于跑测试；插件本身运行在 DSH 里。
+- 没有运行时依赖，也没有构建步骤：两端都是纯 ES 模块。
+
+## 目录结构
+
+```text
+dsh-session-archive-delete/
+├── package.json            # dsh.bundle.patch + dsh.client
+├── cordis.patch.yml        # 插入插件行
+├── host.js                 # Host 端：删除路由与删除核心
+├── client.js               # 浏览器端：行内按钮、菜单项、确认框、样式
+├── locale/                 # en / zh 显示信息
+├── icon.svg                # 应用内插件图标
+├── assets/icon-180.png     # 市场卡片图标
+├── docs/
+│   ├── DETAIL.md           # 完整手册：门槛、路由契约、错误码、内部实现
+│   └── dialog/             # 确认框规格稿：浅色 / 深色 / pending
+├── test/                   # 两端的 node:test 用例
+└── .github/workflows/      # CI：语法、测试、发布 tarball 内容
+```
 
 ## 开发
 
-```sh
-npm test        # Node 内置测试运行器；无需安装依赖
-npm run check   # 检查两端的语法
+```powershell
+node --version          # >= 20.11（DSH Desktop 自带 Node 24）
+npm run check           # 两端语法检查
+npm test                # 30 个用例，无需安装依赖
 ```
 
-目录结构：
+测试不碰真实会话存储：Host 用例建临时 `$DSH_HOME`，用假上下文跑删除核心，结束后删除目录；
+浏览器端用例用 React 替身驱动两个入口和确认框，验证「提供什么、注册了什么、确认前不发请求」。
 
-| 路径 | 用途 |
-|---|---|
-| `host.js` | Host 入口：路由注册与删除核心 |
-| `client.js` | 浏览器端：菜单项、确认弹窗、图标、文案 |
-| `cordis.patch.yml` | 插入 `dsh-session-archive-delete` 行的 Loader patch |
-| `locale/{en,zh}.json` | 插件管理器的标题与描述 |
-| `test/host.test.mjs` | 针对临时 DSH 主目录的 Host 测试 |
-| `test/client.test.mjs` | 浏览器端测试：菜单门槛、槽位注册、确认前不发请求 |
-| `docs/dialog/` | 确认弹窗的规格稿：浅色 / 深色 HTML，含 `pending` 态 |
-| `icon.svg` | 插件管理器图标 |
-
-测试不会碰真实会话存储：每个用例都会创建临时 `$DSH_HOME`，用假上下文跑删除核心，
-结束后删除目录。
+CI 在 Linux 与 Windows 上跑 Node 20 / 22 / 24 的同一组命令，另有一个打包任务：npm tarball
+少任何一个运行时文件就失败。
 
 ## 限制
 
 - 只在 Web UI 中提供，没有给 agent 用的删除工具。
 - **删除是终局的。** 除了事先归档，没有撤销手段，也没有回收站可找。
-- **1.x 回收站里其他会话的副本不会被动。** 删除只会清掉被删会话自己的那份；
-  不再需要时请手动清空：`rm -rf ~/.dsh/_trash`（Windows：
-  `Remove-Item -Recurse -Force $env:USERPROFILE\.dsh\_trash`）。
-- **不会删除派生的子代理日志。** 父会话删除后，这些日志会成为不可达的孤儿；
-  需要空间时请从会话存储中手动清理。
-- **不会回收附件。** 附件存放在跨会话共享的内容寻址存储中，删除单个会话无法移除
-  其他会话仍可能引用的对象。
+- 只删除目标会话自己的日志。派生的子代理日志会成为孤儿，附件存在跨会话共享的
+  内容寻址存储里，不会被回收。
+- 仍在 Host 里的会话（例如在另一个浏览器标签页里开着）可能还在往一个已被解链的文件句柄写；
+  删除前请关掉它，或重启 DSH。
 - 被删除会话的投影缓存行可能保留到被覆盖为止；它只是只读派生数据，不会让会话复活。
-- 删除子代理会话时，父会话目录里的行会保留到页面刷新。
+- 删除核心支持当前的扁平 JSONL 布局（`<project>/<id>/session[.vN].jsonl[.zstd]`）；
+  会话目录里一旦出现子目录，会按「无法读取」拒绝，而不是删除。
+
+门槛、路由契约、每个错误码和那几步清理都在手册里：[docs/DETAIL.md](docs/DETAIL.md)。
 
 ## 许可证
 
-[MIT](LICENSE)
-
-[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+MIT — 见 [LICENSE](LICENSE)。改动记录在 [CHANGELOG.md](CHANGELOG.md)；安全问题按
+[SECURITY.md](SECURITY.md) 报告；参与开发见 [CONTRIBUTING.md](CONTRIBUTING.md)。

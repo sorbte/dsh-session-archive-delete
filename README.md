@@ -1,144 +1,152 @@
 # dsh-session-archive-delete
 
-**Delete archived Sessions in DeepSeek Harness — permanently, after a confirmation styled to
-match the harness's own modal.**
+[![CI](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20.11-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[![ci](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml/badge.svg)](https://github.com/sorbte/dsh-session-archive-delete/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+Permanently deletes **archived** Sessions in DeepSeek Harness, behind a confirmation
+dialog that matches the app's own Modal.
 
-[中文说明](README.zh.md)
+- A trash button appears in the Session row's hover strip, beside `…`. The same action
+  stays in the `…` menu and the right-click menu for keyboards and touch screens.
+- Only archived Sessions are offered. A Session that still runs has no entry at all, and
+  the Host refuses one that is not archived even if the page asks.
+- Confirming removes the Session's log directory and its archive entry; the row leaves the
+  list without a page reload and without restarting DSH.
+- Deletion is final. Nothing is kept for recovery — archive first if you may want it back.
+- A Session with running work is refused with a retry message. A Session whose log another
+  handle still holds open deletes cleanly, because DSH opens logs with delete sharing.
+- One authenticated route on the Host. No configuration, no network egress, no build step.
 
-A DeepSeek Harness (DSH) bundle that adds one action — **Delete session** — to a Session's
-`…` menu. The action is offered **only for archived Sessions**. After a confirmation it
-permanently deletes the Session's stored log and every reference to it, so the sidebar row
-disappears immediately.
-
-The plugin is a local bundle: a Host half (`host.js`), a browser half (`client.js`),
-and the bundle patch that mounts them.
-
-## Behaviour
-
-- **Archived only, on both sides.** The browser checks the archive set before rendering
-  the row; the Host refuses a Session that is not archived. An unarchived Session has no
-  delete entry at all.
-- **Confirmed in a dialog, then permanent.** Choosing the row opens a centred confirmation
-  styled and measured like the harness's own Modal: the title names the consequence, the
-  body adds what is *not* deleted, and the destructive action is the dialog's filled
-  primary button. Cancel, Escape, the close button and a click on the mask back out while
-  no deletion is in flight. The deletion then removes the log directory — nothing is kept
-  for recovery, so archive a Session instead while you may still want it back.
-- **No dangling references.** The action detaches the Session from its workspace, clears
-  its archive bit, and publishes `api-session/removed` so the current page drops the row.
-  A ghost archive entry whose log is already gone is cleaned the same way.
-- **No restart needed.** A Session whose log another handle still holds open does not block
-  deletion: DSH opens logs with delete sharing, so the recursive delete unlinks the log
-  beneath the open handle. Only a Session that still has running work is refused, with a
-  retry message.
-- **Its own 1.x trash copy goes too.** If a 1.x release had already moved this Session's
-  directory into `<DSH_HOME>/_trash/archive-session-delete-*`, that copy is removed with
-  it. Other Sessions' copies stay where they are — the confirmation covers one Session, so
-  nothing else is swept. Empty batches (and an empty `_trash`) are dropped along the way.
-- **Only the target log is deleted.** Subagent child logs are left in place. Derived
-  caches stop being read; nothing else in the session store is touched.
-
-## Requirements
-
-- DeepSeek Harness with the Web UI (the bundle uses the workspace and context-menu
-  plugins) — developed against 0.2.2-rc.5.
-- Node.js ≥ 20.11 only for the test suite; the plugin itself runs inside DSH.
-
-## Install
-
-**From the app (recommended)**
-
-1. Clone this repository:
-   `git clone git@github.com:sorbte/dsh-session-archive-delete.git`
-   (or `https://github.com/sorbte/dsh-session-archive-delete.git`).
-2. Open **Settings → Plugins → Add plugin** and pick the cloned directory.
-3. Enable `dsh-session-archive-delete` if it is not enabled yet.
-4. If the menu row does not appear, reload the page once.
-
-**From a shell / automation**
-
-An agent session with the `plugin_manager` tool installs the same directory with its
-`install_bundle` action. The profile records a link to this directory, so later edits to
-the source take effect on the next reload.
-
-## Usage
-
-1. In the session list open **View options** and choose
-   **All conversations (show archived)** or **Archived only**. Archived rows are hidden
-   by default, so this step is required.
-2. Open the archived Session's `…` menu and choose **Delete session**.
-3. Confirm in the dialog. The log is deleted, a success toast reports the outcome, and the
-   row disappears. A refused deletion (still running, unreadable, already unarchived) is
-   shown inside the dialog instead of closing it.
-
-To keep a Session recoverable, archive it instead: an archived Session keeps its log
-until you delete it, and can be restored from the archived filter.
+English | [中文文档](README.zh.md) · [full manual](docs/DETAIL.md)
 
 ## How it works
 
-The browser half registers a `contextMenus` contribution for the `session` target. It
-resolves to one action only while `ctx.workspaces.list` snapshot's `archivedSessionIds`
-contains the clicked Session.
+```mermaid
+flowchart LR
+  ROW["row trash button"] --> DIALOG{"confirmation dialog"}
+  MENU["… menu item"] --> DIALOG
+  DIALOG -->|confirm| ROUTE["POST api/dsh-session-archive-delete/delete"]
+  ROUTE --> GATE{"archived · idle · own directory"}
+  GATE -->|pass| DEL["remove the log directory<br/>clear archive + workspace entry"]
+  GATE -->|refuse| NOTE["reason shown in the dialog"]
+  DEL --> GONE["the row leaves the list"]
+```
 
-The action opens a confirmation dialog rather than posting immediately; its destructive
-action posts `{ sessionId }` to the document-relative URL
-`api/dsh-session-archive-delete/delete` (`POST /api/dsh-session-archive-delete/delete` on the
-Host), so a prefix-mounted GUI keeps working. That is an **exact fetch route** on the
-shared `/api` channel, so it is authenticated through the normal browser cookie and
-reachable only by an owner peer; other principals are refused before the handler runs.
-The Host then re-checks the archive and liveness gates, validates that the resolved
-directory is exactly this Session's own directory, and deletes it.
+Both entries resolve to one action only while the archived Session set contains that
+Session, so the strip and the menu never disagree. The dialog is the only surface that
+posts; cancelling, Escape, the close button, or a click on the mask sends nothing.
 
-`api-session/removed` is the same event the Session controller publishes when it disposes
-a Session, so the page updates through its normal path rather than a private channel.
+## Quick start
+
+```powershell
+# 1. Install into the current DSH profile (either)
+#    A. Sidebar Plugins -> Add plugin -> choose this repository directory
+#    B. plugin_manager install_bundle with this directory as target
+
+# 2. Make archived rows visible
+#    Session list -> View options -> All conversations (show archived), or Archived only
+
+# 3. Delete one
+#    Hover the row and press the trash button beside …  — or … -> Delete session
+```
+
+If the menu entry or the row button does not appear, reload the page once: the browser
+half is fetched when the page loads, so a plugin installed while the page is open is
+picked up on the next load.
+
+Nothing else to configure. The plugin has no settings, no agent tool, and no egress.
+
+## Usage
+
+1. Open **View options** and choose **All conversations (show archived)** or
+   **Archived only**. Archived rows are hidden by default, so this step is required.
+2. Hover an archived row and press the trash button beside `…`, or open the `…` menu and
+   choose **Delete session**.
+3. Confirm in the dialog. The log is deleted, a success notice reports the outcome, and the
+   row disappears. A refused deletion is shown inside the dialog, which stays open with its
+   reason and a retry path.
+
+To keep a Session recoverable, archive it instead of deleting it. An archived Session keeps
+its log until you delete it, and can be restored from the archived filter.
+
+## Security notes
+
+- The action posts to an **exact fetch route** on the shared `/api` channel
+  (`POST /api/dsh-session-archive-delete/delete`). Beyond the normal `/api` admission, such
+  a route is reachable only by an owner peer, so an API token or a shared link cannot call
+  it. A non-owner principal is refused before the handler runs.
+- The request is one field, `sessionId`, and it is validated against a single safe path
+  segment before it reaches the filesystem.
+- The resolved directory must be exactly this Session's own directory and must hold one
+  Session log and no subdirectory. Anything else is refused rather than deleted.
+- The Host re-checks the archive bit and running work immediately before deleting, so an
+  unarchive or a newly started turn that lands in between wins over the deletion.
+- Only the target Session is touched. Subagent logs, attachments, projection caches and
+  other Sessions' legacy trash copies are left alone.
+
+## Compatibility
+
+- DeepSeek Harness with the Web UI, developed and tested against **0.2.2-rc.5**. The bundle
+  uses the workspace and context-menu client plugins (`dsh.bundle` + `dsh.client` in
+  `package.json`).
+- Node.js >= 20.11 is only needed to run the tests; the plugin itself runs inside DSH.
+- No runtime dependencies, and no build step: both halves are plain ES modules.
+
+## Layout
+
+```text
+dsh-session-archive-delete/
+├── package.json            # dsh.bundle.patch + dsh.client
+├── cordis.patch.yml        # inserts the plugin row
+├── host.js                 # Host entry: the delete route and the deletion core
+├── client.js               # Browser entry: row button, menu item, dialog, styles
+├── locale/                 # en / zh display metadata
+├── icon.svg                # in-app plugin icon
+├── assets/icon-180.png     # marketplace tile
+├── docs/
+│   ├── DETAIL.md           # full manual: gates, route contract, error codes, internals
+│   └── dialog/             # confirmation dialog spec, light and dark, plus pending
+├── test/                   # node:test suites for both halves
+└── .github/workflows/      # CI: syntax, tests, and the published tarball contents
+```
 
 ## Development
 
-```sh
-npm test        # Node's built-in test runner; no dependencies to install
-npm run check   # syntax checks both halves
+```powershell
+node --version          # >= 20.11 (DSH Desktop bundles Node 24)
+npm run check           # syntax check of both halves
+npm test                # 30 tests, no dependencies to install
 ```
 
-Layout:
+The suite never touches a real session store: Host cases build a temporary `$DSH_HOME`,
+run the deletion core against a fake context, and remove the directory afterwards. Client
+cases drive the two entries and the confirmation through a React stand-in, asserting what
+is offered, what is registered, and that nothing is posted before the user confirms.
 
-| Path | Purpose |
-|---|---|
-| `host.js` | Host bundle entry: route registration and the deletion core |
-| `client.js` | Browser bundle: menu contribution, confirmation dialog, icon, locale |
-| `cordis.patch.yml` | Loader patch that inserts the `dsh-session-archive-delete` row |
-| `locale/{en,zh}.json` | Plugin-manager title and description |
-| `test/host.test.mjs` | Host test suite against a throwaway DSH home |
-| `test/client.test.mjs` | Browser-half tests: menu gate, slot wiring, no request before confirmation |
-| `docs/dialog/` | The confirmation dialog's spec: HTML mocks in light and dark, plus `pending` |
-| `icon.svg` | Plugin-manager artwork |
-
-The test suite never touches the real session store: every case builds a temporary
-`$DSH_HOME`, runs the core against a fake context, and removes the directory afterwards.
+CI runs the same commands on Node 20, 22 and 24 under Linux and Windows, plus a packaging
+job that fails if the npm tarball would be missing a runtime file.
 
 ## Limitations
 
 - The action lives in the Web UI only; there is no agent tool for deleting Sessions.
 - **Deletion is final.** There is no undo beyond archiving first, and no recovery folder.
-- **Old 1.x copies of *other* Sessions are left alone.** Only the copy of the Session you
-  delete is removed from `_trash`; clear the rest by hand when you no longer need them:
-  `rm -rf ~/.dsh/_trash` (`Remove-Item -Recurse -Force $env:USERPROFILE\.dsh\_trash` on
-  Windows).
-- **Descendant subagent logs are not deleted.** They end up orphaned and unreachable once
-  their parent is gone; remove them from the session store manually if you need the space.
-- **Attachments are not reclaimed.** They live in a content-addressed store shared across
-  Sessions, so deleting one Session cannot remove blobs other Sessions may still cite.
+- Only the target Session's log is deleted. Descendant subagent logs become orphaned, and
+  attachments in the shared content-addressed store are not reclaimed.
+- A Session that is still resident in the running Host (for example, open in another
+  browser tab) may keep writing to a handle whose file has been unlinked. Close it, or
+  restart DSH, before deleting.
 - A deleted Session's projection-cache row can remain until it is overwritten; it is
   read-only derived data and cannot bring the Session back.
-- Deleting a subagent Session leaves its parent's catalog row until the page reloads.
-- The deletion core supports the current flat JSONL session layout (`<project>/<id>/`
-  holding one `session[.vN].jsonl[.zstd]`). A Session directory that gains a subdirectory
-  is reported as unreadable rather than deleted.
+- The deletion core supports the current flat JSONL layout
+  (`<project>/<id>/session[.vN].jsonl[.zstd]`). A Session directory that gains a
+  subdirectory is reported as unreadable rather than deleted.
+
+The manual covers the gates, the exact route contract, every error code, and the
+bookkeeping steps: [docs/DETAIL.md](docs/DETAIL.md).
 
 ## License
 
-[MIT](LICENSE)
-
-[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+MIT — see [LICENSE](LICENSE). Changes are tracked in [CHANGELOG.md](CHANGELOG.md);
+security reports follow [SECURITY.md](SECURITY.md); contributions follow
+[CONTRIBUTING.md](CONTRIBUTING.md).
