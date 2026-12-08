@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Delete archived sessions",
-    "description": "Adds \"Delete session\" for archived sessions: a trash button in the session row's hover strip beside …, and the same item in the … menu. Both appear only for archived sessions, so a session that is still in use has no entry, and the Host refuses one that is not archived. Choosing either opens a confirmation dialog styled like the harness's own modals, then permanently removes the stored log and the archive entry — there is no undo, so archive instead to keep a session. The row leaves the list without a reload or a restart; subagent logs, attachments and other sessions are left alone."
+    "description": "Permanently deletes archived sessions from the row's hover strip or the More menu, after a DSH-style confirmation. There is no undo; archive a session to keep it."
   }
 }

@@ -5,17 +5,20 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Permanently deletes **archived** Sessions in DeepSeek Harness, behind a confirmation
-dialog that matches the app's own Modal.
+dialog that matches DSH's own dialogs.
 
-- A trash button appears in the Session row's hover strip, beside `…`. The same action
-  stays in the `…` menu and the right-click menu for keyboards and touch screens.
-- Only archived Sessions are offered. A Session that still runs has no entry at all, and
-  the Host refuses one that is not archived even if the page asks.
-- Confirming removes the Session's log directory and its archive entry; the row leaves the
-  list without a page reload and without restarting DSH.
+- A trash button appears at the end of the Session row's hover strip, after **Unarchive**.
+  The same action stays in the `…` menu and the right-click menu for keyboards and touch
+  screens.
+- Only archived Sessions get these entries: an unarchived Session has no entry at all, and
+  the route refuses one. An archived Session that still has running work keeps its entry,
+  but the Host refuses the deletion and says why.
+- Confirming removes the Session's log directory and clears its archive bit; the row leaves
+  the list without a page reload and without restarting DSH.
 - Deletion is final. Nothing is kept for recovery — archive first if you may want it back.
-- A Session with running work is refused with a retry message. A Session whose log another
-  handle still holds open deletes cleanly, because DSH opens logs with delete sharing.
+- A Session whose log another handle still holds open deletes cleanly: the Node runtime DSH
+  ships opens logs with delete sharing, so the file is unlinked under the open handle. If a
+  runtime locks the file instead, the deletion is refused and nothing is half-deleted.
 - One authenticated route on the Host. No configuration, no network egress, no build step.
 
 English | [中文文档](README.zh.md) · [full manual](docs/DETAIL.md)
@@ -41,14 +44,14 @@ posts; cancelling, Escape, the close button, or a click on the mask sends nothin
 
 ```powershell
 # 1. Install into the current DSH profile (either)
-#    A. Sidebar Plugins -> Add plugin -> choose this repository directory
-#    B. plugin_manager install_bundle with this directory as target
+#    A. Sidebar Plugins -> Add plugin -> paste this repository's Git URL or the absolute path of a clone
+#    B. plugin_manager install_bundle with the same URL or path
 
 # 2. Make archived rows visible
 #    Session list -> View options -> All conversations (show archived), or Archived only
 
 # 3. Delete one
-#    Hover the row and press the trash button beside …  — or … -> Delete session
+#    Hover the row and press the trash button at the end of its action strip — or … -> Delete session
 ```
 
 If the menu entry or the row button does not appear, reload the page once: the browser
@@ -61,8 +64,8 @@ Nothing else to configure. The plugin has no settings, no agent tool, and no egr
 
 1. Open **View options** and choose **All conversations (show archived)** or
    **Archived only**. Archived rows are hidden by default, so this step is required.
-2. Hover an archived row and press the trash button beside `…`, or open the `…` menu and
-   choose **Delete session**.
+2. Hover an archived row and press the trash button at the end of its action strip (after
+   **Unarchive**), or open the `…` menu and choose **Delete session**.
 3. Confirm in the dialog. The log is deleted, a success notice reports the outcome, and the
    row disappears. A refused deletion is shown inside the dialog, which stays open with its
    reason and a retry path.
@@ -73,9 +76,10 @@ its log until you delete it, and can be restored from the archived filter.
 ## Security notes
 
 - The action posts to an **exact fetch route** on the shared `/api` channel
-  (`POST /api/dsh-session-archive-delete/delete`). Beyond the normal `/api` admission, such
-  a route is reachable only by an owner peer, so an API token or a shared link cannot call
-  it. A non-owner principal is refused before the handler runs.
+  (`POST /api/dsh-session-archive-delete/delete`). Beyond the normal `/api` admission,
+  exact routes answer a non-owner peer with 403 before the handler runs: a shared link
+  cannot call it. An API connection authenticated with the owner token is an owner peer,
+  so it can.
 - The request is one field, `sessionId`, and it is validated against a single safe path
   segment before it reaches the filesystem.
 - The resolved directory must be exactly this Session's own directory and must hold one
@@ -106,7 +110,7 @@ dsh-session-archive-delete/
 ├── assets/icon-180.png     # marketplace tile
 ├── docs/
 │   ├── DETAIL.md           # full manual: gates, route contract, error codes, internals
-│   └── dialog/             # confirmation dialog spec, light and dark, plus pending
+│   └── dialog/             # confirmation dialog spec, light and dark, plus a pending state
 ├── test/                   # node:test suites for both halves
 └── .github/workflows/      # CI: syntax, tests, and the published tarball contents
 ```
@@ -131,8 +135,9 @@ job that fails if the npm tarball would be missing a runtime file.
 
 - The action lives in the Web UI only; there is no agent tool for deleting Sessions.
 - **Deletion is final.** There is no undo beyond archiving first, and no recovery folder.
-- Only the target Session's log is deleted. Descendant subagent logs become orphaned, and
-  attachments in the shared content-addressed store are not reclaimed.
+- Only the target Session's directory is deleted: its log, its lock file, and any other file
+  inside that one directory. Descendant subagent logs become orphaned, and attachments in
+  the shared content-addressed store are not reclaimed.
 - A Session that is still resident in the running Host (for example, open in another
   browser tab) may keep writing to a handle whose file has been unlinked. Close it, or
   restart DSH, before deleting.

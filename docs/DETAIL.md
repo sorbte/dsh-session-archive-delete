@@ -24,7 +24,7 @@ both open the same confirmation.
 
 | Where | Registered as | Visible when |
 |---|---|---|
-| Session row hover strip, right of **Unarchive** and `…` | `sidebar.workspaces.session.row.action`, order `300` | the row is hovered, focused from the keyboard, or has its `…` menu open — and the Session is archived |
+| Session row hover strip, after **Unarchive** (the strip's last button) | `sidebar.workspaces.session.row.action`, order `300` | the row is hovered, focused from the keyboard, or has its `…` menu open — and the Session is archived |
 | Session `…` menu and right-click menu | `contextMenus.register({ target: 'session' })`, order `700` | the Session is archived |
 
 The row slot is the harness's own list of row buttons, so the strip's hover behaviour,
@@ -72,7 +72,7 @@ A deletion passes these in order. Every refusal leaves the Session untouched.
 1. **Payload shape** — `sessionId` must be a string matching
    `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`. Anything else never reaches the filesystem.
 2. **Archived** — the id must be in `workspaceRegistry.archivedSessionIds`. This is the same
-   set the browser gates on; a live Session has no entry and no route.
+   set the browser gates on, so an unarchived Session has no entry, and the route refuses it.
 3. **Idle** — the composed activity providers (`workspace/session-activity` waterfall) must
    report no running work: no turn in progress, no subagent, no background job, no scheduled
    task. A provider that throws, or that answers with no list, is treated as running work, so
@@ -164,9 +164,11 @@ Refusals answer HTTP 200 with `ok: false` so the browser reads one shape; the co
 contract, and the dialog maps it to the reader's language.
 
 The route is registered with `requestBody: 'buffered'` and lives on the `/api` channel,
-which means: normal browser cookie authentication, owner peers only, and no path for an API
-token or a shared link. The URL in the browser half is document-relative
-(`api/dsh-session-archive-delete/delete`), so a GUI mounted under a prefix keeps working.
+which means: normal browser cookie authentication, and exact routes answer a non-owner peer
+with 403 before the handler runs. A shared-link peer cannot call it; an API connection
+authenticated with the owner token is an owner peer and can. The URL in the browser half is
+document-relative (`api/dsh-session-archive-delete/delete`), so a GUI mounted under a prefix
+keeps working.
 
 ## Legacy 1.x trash sweep
 
@@ -220,7 +222,7 @@ agent-facing tool, no Host config schema, and no state beyond one pending confir
 | Dialog reports "only archived sessions can be deleted" | the Session was unarchived between opening the menu and confirming | archive it again, or leave it |
 | Dialog reports "still has unfinished work" | a turn, subagent, job or scheduled task is running | wait for it to finish, then retry |
 | Dialog reports the log could not be read | the Session directory has a subdirectory, is a link, or has no Session log | inspect the directory under the project folder; nothing was deleted |
-| The row comes back after a reload | the Session was still resident in the running Host | restart DSH; the log is already gone |
+| The row comes back after a reload | a bookkeeping step failed, so the durable archive entry survived even though the log is gone | the Host log names the failed step; delete the Session again to retry it. Restarting DSH does not clear the archive set |
 
 ## Known limitations
 
