@@ -1,0 +1,76 @@
+{
+  "name": "dsh-session-archive-delete",
+  "version": "3.1.1",
+  "type": "module",
+  "description": "Delete archived Sessions in DeepSeek Harness: a row trash button and Session-menu action for single deletion, plus an archived-only picker grouped by workspace with tri-state workspace checkboxes, per-session checkboxes, a live progress stream, partial-failure report and failed-only retry. Every deletion is confirmed in a DSH-styled dialog before the stored log is removed.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek",
+    "deepseek-harness",
+    "session",
+    "sessions",
+    "archive",
+    "delete",
+    "cleanup",
+    "batch",
+    "bulk-delete",
+    "privacy"
+  ],
+  "license": "MIT",
+  "author": "start",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sorbte/dsh-session-archive-delete.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sorbte/dsh-session-archive-delete/issues"
+  },
+  "homepage": "https://github.com/sorbte/dsh-session-archive-delete#readme",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.11.0",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "main": "./host.js",
+  "scripts": {
+    "check": "node --check host.js && node --check client.js"
+  },
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets/icon-180.png",
+    "docs",
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
+    }
+  }
+}

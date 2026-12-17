@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Delete archived session">
+  <rect x="14" y="6.6" width="8" height="3.4" rx="1.7" fill="none" stroke="#3E4C5F" stroke-width="2.2"/>
+  <rect x="7.4" y="9.6" width="21.2" height="3.8" rx="1.9" fill="#3E4C5F"/>
+  <path d="M10.3 15.4h15.4l-1 12.9a2.4 2.4 0 0 1-2.4 2.2H13.7a2.4 2.4 0 0 1-2.4-2.2z" fill="#5A6B80"/>
+  <path d="M15.4 19.2v6.6M20.6 19.2v6.6" fill="none" stroke="#EEF2F7" stroke-width="1.9" stroke-linecap="round"/>
+</svg>

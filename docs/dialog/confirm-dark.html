@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-state="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web">
+<meta name="dsh-states" content="default:确认删除, pending:正在删除">
+<title>确认弹窗（深色） · 删除归档会话</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- 遮罩之下只提供 DSH 桌面端的背景质感，不参与设计评审。 -->
+<div class="app" aria-hidden="true">
+  <aside class="side">
+    <div class="side-head">
+      <strong>dsh-session-archive-delete</strong>
+      <span class="chevron">⌄</span>
+    </div>
+    <div class="row active"><i class="dot"></i><span>重构侧边栏</span></div>
+    <div class="row"><i class="dot"></i><span>归档入口收进会话菜单</span></div>
+    <div class="row"><i class="dot"></i><span>回收站批次清理</span></div>
+    <div class="row"><i class="dot"></i><span>检索插件联调</span></div>
+    <div class="row"><i class="dot"></i><span>proxy 规则梳理</span></div>
+    <div class="side-foot">全部对话</div>
+  </aside>
+  <section class="main">
+    <header class="topbar"><strong>重构侧边栏</strong><span>· 已归档</span></header>
+    <div class="chat">
+      <div class="msg">
+        <div class="who">你</div>
+        <p>把左侧会话列表的归档入口收进「…」菜单，顺手把旧的回收站清掉。</p>
+      </div>
+      <div class="msg">
+        <div class="who">DeepSeek</div>
+        <p class="muted">归档入口已并入会话菜单。删除改为永久删除，1.x 留下的批次会在下次删除时一并清掉，不再需要人工打扫。</p>
+      </div>
+    </div>
+    <div class="composer">继续这个会话…</div>
+  </section>
+</div>
+
+<!-- 设计对象：居中确认弹窗（结构同 Modal 原语） -->
+<div class="overlay">
+  <div class="mask" aria-hidden="true"></div>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="永久删除这个会话？">
+    <div class="content">
+      <div class="header">
+        <h2>永久删除这个会话？</h2>
+        <button class="close" type="button" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <p class="description">“重构侧边栏”的日志会被永久删除，无法恢复。</p>
+      <div class="body">
+        <p class="note">子代理日志与共享附件不受影响。</p>
+        <p class="status" role="status">正在删除…</p>
+      </div>
+    </div>
+    <div class="footer">
+      <button class="btn" type="button">取消</button>
+      <button class="btn btn-danger" type="button">永久删除</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

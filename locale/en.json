@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Delete archived sessions",
+    "description": "Permanently deletes archived sessions: use the row button or More menu for one, or the workspace checklist for an archived-only picker grouped by workspace. Workspace rows keep their expand/collapse drawer; the native ellipsis and new-session icons are replaced by a separate tri-state checkbox, and only that checkbox selects all eligible archived sessions in the workspace. Every archived session also has its own checkbox. Confirmations show real per-item progress; failed rows stay selected for failed-only retry. There is no undo; archive a session to keep it."
+  }
+}

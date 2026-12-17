@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20.11.0', '22', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Reject local-only paths in the public tree
+        shell: bash
+        run: |
+          bad="$(git ls-files | grep -E '(^|/)(test|tests|__tests__|design|coverage|fixtures|snapshots|node_modules|dist)/|\.(test|spec)\.[^/]+$|(^|/)\.env(\.|$)|\.(log|tgz|zip|bak|har|cpuprofile)$' || true)"
+          if [ -n "$bad" ]; then
+            echo "::error::Local-only material is tracked; see AGENTS.md"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+      - name: Syntax check
+        run: npm run check
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # `npm publish --dry-run` passes over `"private": true`; this does not.
+      - name: Manifest can be published
+        run: |
+          node -e "const p=require('./package.json'); if (p.private) { console.error('package.json sets \"private\": true, which blocks npm publish'); process.exit(1) }"
+      # The tarball is what users install from npm; `files` is hand-maintained.
+      - name: Tarball carries the runtime and no local-only material
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e "const files=require('./pack.json')[0].files.map(f=>f.path);const need=['host.js','client.js','cordis.patch.yml','icon.svg','locale/en.json','locale/zh.json','README.md','README.zh.md','LICENSE','docs/DETAIL.md'];const missing=need.filter(name=>!files.includes(name));const banned=files.filter(name=>/(^|\/)(test|tests|__tests__|design|coverage|fixtures|snapshots)\//.test(name)||/\.(test|spec)\.[^/]+$/.test(name));if(missing.length){console.error('missing from the tarball: '+missing.join(', '));process.exit(1)};if(banned.length){console.error('local-only files in the tarball: '+banned.join(', '));process.exit(1)};console.log(files.length+' files in the tarball')"
