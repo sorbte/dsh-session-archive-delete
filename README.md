@@ -182,6 +182,13 @@ its log until you delete it, and can be restored from the archived filter.
   stored history descendants-first. It refuses an unknown root, a subagent root whose
   creator still exists, a persistence backend without delete capability, a Session held by
   another process, or a failed release before changing anything.
+- DSH 0.4.0-rc.1 keeps an idle live Agent's write handle until the Host unloads, so deleting
+  an archived idle Session that is still resident in this Host can be refused by the
+  registry reservation. Only for that in-process idle writer does the Host re-check the
+  archive and idle gates, validate the Session's own JSONL directory (same id, no link, no
+  subdirectory, at least one Session log), remove that directory directly, and clear the
+  Workspace membership, archive bit, row and legacy trash copy. A lock held by another
+  process and any Session whose work starts again are still refused before any write.
 - The target Session is removed together with the subagent and side-conversation descendants
   it created. Ordinary forks keep their own copied history; shared attachments and other
   Sessions' legacy trash copies are left alone.
@@ -246,6 +253,10 @@ material.
 - A Session held by another process, or one whose work does not release within DSH's
   `deleteReleaseTimeoutMs`, is refused before any files are removed; close the other
   process or wait for the work to settle and retry.
+- When the idle-live fallback runs, only the target Session's own JSONL directory is removed
+  (descendant logs are not part of that fallback), and the idle live Agent stays in memory
+  until DSH restarts holding an unlinked handle. It cannot bring the stored Session back;
+  shared attachments and other Sessions are untouched.
 - Shared attachments and other Sessions' legacy 1.x trash copies are not touched. The
   backend notifies derived indexes through `session-persistence/flush` after a deletion.
 

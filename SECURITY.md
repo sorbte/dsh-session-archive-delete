@@ -27,9 +27,11 @@ the DSH version, reproduction steps, and the expected impact.
   of the normal browser cookie authentication. Anything that lets a non-owner principal
   reach it, or that lets a request delete a Session other than the validated archived target
   (and its descendants under DSH's deletion contract), is in scope.
-- Session ids are validated before they reach the Workspace registry, and the registry's
-  deletion path resolves and validates the Session's stored artifacts. Symlink, junction and
-  path-traversal tricks that defeat those checks are in scope.
+- Session ids are validated before they reach the Workspace registry or filesystem. The
+  registry's deletion path resolves and validates the Session's stored artifacts, and the
+  idle-live direct fallback validates the Session's own JSONL directory (id-named directory,
+  not a link, no subdirectory, at least one Session log) before removing it. Symlink,
+  junction and path-traversal tricks that defeat those checks are in scope.
 - The plugin keeps no state outside the Session store and DSH's own bookkeeping, sends
   nothing off the machine, and handles no credentials. A report about data leaving the host
   would be a different plugin.

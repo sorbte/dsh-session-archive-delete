@@ -253,6 +253,20 @@ members stay removed and remaining members keep their registry state).
    unknown, and the route clears the derived records idempotently and reports
    `deleted: false` instead of failing.
 
+6. **Idle-live fallback (DSH 0.4.0-rc.1).** DSH 0.4.0-rc.1 keeps an idle live Agent's write
+   handle until the Host unloads, so `workspaceRegistry.deleteSession` can refuse an archived
+   Session that is not running any work with `SessionAlreadyOwnedError` (capacity/stop timeout
+   failures name `WorkspaceSessionReleaseTimeoutError`). The route enters the fallback only
+   when the busy error names the requested root **and** this Host has a live Agent for that
+   Session. It then re-reads the archived and idle gates, resolves the materialized JSONL
+   directory through `sessionPersistence.stat`, validates that the directory is named after
+   the Session, is not a link, contains no subdirectory and holds at least one
+   `session[.vN].jsonl[.zstd]` file (or is the empty leftover of an interrupted removal),
+   and re-reads both gates once more before `rm`. A lock held by another process has no
+   in-process live Agent and stays `session-busy`; work that starts again wins and stays
+   `session-live`. The fallback removes only the target Session's own directory and then
+   runs the derived-record cleanup described under Bookkeeping.
+
 ## What is removed, and what is not
 
 Removed with the Session by the registry's deletion:
@@ -266,6 +280,10 @@ Removed with the Session by the registry's deletion:
 - its row (and the rows of deleted descendants) in the current page, through
   `api-session/removed`;
 - a 1.x trash copy of *this* Session, if one exists (swept by this plugin after success).
+
+When the idle-live fallback handles the removal instead, it removes only the target Session's
+own directory; descendant logs are not part of that fallback, and the idle live Agent stays
+in memory in the current Host until DSH restarts holding an unlinked handle.
 
 Not removed:
 
@@ -289,9 +307,10 @@ A warning in the Host log names the affected Session and the step that failed. R
 the same delete from the UI is a safe way to retry the remaining legacy sweep when the log
 is already gone.
 
-The ghost path uses the same idempotent steps because no registry deletion ran: detach the
-id from every Workspace that still accounts it, publish `api-session/removed`, clear the
-archive bit, and sweep legacy copies. Each step is separately wrapped.
+The ghost path and the idle-live fallback use the same idempotent steps because no registry
+deletion committed them: detach the id from every Workspace that still accounts it, publish
+`api-session/removed`, clear the archive bit, and sweep legacy copies. Each step is
+separately wrapped.
 
 ## Route contract
 
@@ -308,8 +327,9 @@ Success:
 { "ok": true, "value": { "sessionId": "<id>", "deleted": true } }
 ```
 
-`deleted: false` means the archived root was a ghost: neither live nor stored, so only the
-derived bookkeeping was cleaned up.
+`deleted: false` means no directory was removed: the archived root was a ghost (neither live
+nor stored), or the fallback found no materialized log, so only the derived bookkeeping was
+cleaned up.
 
 Failure:
 
@@ -323,7 +343,7 @@ Failure:
 | `dsh-session-archive-delete/invalid-session` | 200 | `sessionId` missing or not a single safe path segment |
 | `dsh-session-archive-delete/not-archived` | 200 | the Session is not archived, or was unarchived mid-flight |
 | `dsh-session-archive-delete/session-live` | 200 | the Session still has running work, or the activity providers could not be read |
-| `dsh-session-archive-delete/session-busy` | 200 | release timed out or another process holds the deletion lock |
+| `dsh-session-archive-delete/session-busy` | 200 | release timed out, another process holds the deletion lock, or a descendant in the deletion set is busy |
 | `dsh-session-archive-delete/delete-unsupported` | 200 | the persistence backend reports `delete: false` (for example SQLite) |
 | `dsh-session-archive-delete/subagent-session` | 200 | a subagent root was requested; delete its creator instead |
 | `dsh-session-archive-delete/delete-failed` | 200 | the registry refused at the filesystem, lock or registry-update step |
@@ -416,10 +436,13 @@ Windows).
 | `sessionHasWork` | reads the activity waterfall; fail-closed |
 | `deleteThroughRegistry` | calls `workspaceRegistry.deleteSession`, refusing a runtime without it |
 | `isUnknownSessionError` / `deleteFailureCode` | maps native registry errors to route codes |
-| `finalizeGhost` | idempotent derived cleanup for an archived root already gone |
+| `isBusyDeletionError` / `liveAgentOf` | selects the idle-live fallback only for the root and an in-process live Agent |
+| `deleteIdleLiveSessionDirectly` | re-checks gates, validates the JSONL directory, removes it and runs derived cleanup |
+| `sessionDirectoryOf` / `deleteSessionDirectory` / `holdsSessionLog` | guarded direct fallback directory validation and removal |
+| `finalizeGhost` / `finalizeDerivedCleanup` | idempotent derived cleanup for ghost, fallback or registry removal |
 | `publishRemoval` / `emitRemoved` | publishes `api-session/removed` for deleted ids |
 | `removeLegacyCopies` | the 1.x sweep |
-| `detachFromWorkspaces` | removes the id from every Workspace account (ghost path only) |
+| `detachFromWorkspaces` | removes the id from every Workspace account (ghost/fallback paths) |
 
 `client.js` (browser half) registers these contributions:
 
@@ -448,7 +471,7 @@ storage.
 | Installing reports "cannot determine which package was installed" (无法从依赖变更中确定安装了哪一个包) | the bundle is already in the profile, so `pnpm add` left its dependency as it was and the manager's dependency diff named no new package | reload — a directory install is linked, so edits need no reinstall. To force a fresh install, remove the bundle first, then add it again |
 | Dialog reports "only archived sessions can be deleted" | the Session was unarchived between opening the menu and confirming | archive it again, or leave it |
 | Dialog or failure report says "still has unfinished work" | a turn, subagent, job or scheduled task is running | wait for it to finish, then retry (a failed batch row stays selected) |
-| Dialog says the session is busy | another process holds the write lock, or a live holder did not release within `deleteReleaseTimeoutMs` | close the other process or wait for its work to settle, then retry |
+| Dialog says the session is busy | another process holds the write lock, or a descendant in the deletion set is busy | close the other process or window and retry; if it persists, restart DSH and retry |
 | Dialog says the storage backend does not support deletion | the active Session persistence backend reports `delete: false` (the bundled SQLite backend does) | switch to the bundled JSONL backend; nothing was deleted |
 | Dialog says a subagent or side-conversation can only be deleted with its creator | the requested root is a subagent whose creator still exists | delete the creator Session instead |
 | The row comes back after a reload | a registry cleanup step failed, so the durable archive entry survived even though the log is gone | the Host log names the failed step; delete the Session again to retry the ghost cleanup |
@@ -467,6 +490,12 @@ storage.
 - **Busy Sessions are refused.** A Session held by another process, or whose running work
   does not release within DSH's `deleteReleaseTimeoutMs`, is refused before any files are
   removed; close the holding process or wait for work to settle and retry.
+- **Idle live Agent after fallback.** DSH 0.4.0-rc.1 does not release an idle live Agent's
+  writer during registry deletion. After the validated direct fallback the stored directory
+  is gone and the row is removed, but that idle Agent remains in the current Host's memory
+  holding an unlinked handle until DSH restarts. The fallback covers only the target
+  Session's own JSONL directory, not descendants, and is never used for external-process
+  locks or running work.
 - **Derived data follows backend notifications.** After deletion the backend emits
   `session-persistence/flush`; search and projection caches react to that notification.
   Shared attachments and other Sessions' legacy trash copies are outside the deletion.

@@ -12,13 +12,20 @@
  * This plugin still owns the archived-only and idle gates, publishes
  * `api-session/removed` for every removed member so the page drops its rows,
  * sweeps legacy 1.x trash copies, and answers the routes and NDJSON stream.
+ * DSH 0.4.0-rc.1 keeps an idle live Agent's write handle until Host unload, so
+ * an idle Session still resident in this Host makes the registry's deletion
+ * reservation fail with `SessionAlreadyOwnedError`. In that one case only,
+ * after re-checking the same gates and validating the Session's own JSONL
+ * directory, the plugin removes that directory directly and clears its derived
+ * records; a Session held by another process is refused.
+ *
  * Nothing is kept for recovery: archiving is the reversible step, deletion is
  * final.
  */
 
-import { readdir, rm, rmdir } from 'node:fs/promises'
+import { lstat, readdir, rm, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 /**
  * Exact Fetch route on the shared `/api` channel. Exact routes are reachable
@@ -34,9 +41,11 @@ const LEGACY_TRASH_DIR = '_trash'
 const LEGACY_TRASH_BATCH = 'archive-session-delete-'
 /** Session ids are single safe wire tokens; anything else never reaches the store. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
+/** One canonical generation file inside a Session directory. */
+const SESSION_LOG = /^session(\.[A-Za-z0-9_.-]+)?\.jsonl(\.zstd)?$/
 
 /** Services the deletion core and the routes need. */
-export const inject = ['connection', 'workspaceRegistry']
+export const inject = ['connection', 'sessionPersistence', 'workspaceRegistry']
 
 /**
  * Register the endpoint; removal is owned by the plugin fiber.
@@ -273,6 +282,14 @@ export async function deleteArchivedSession(ctx, payload) {
     if (isUnknownSessionError(error, sessionId)) {
       return finalizeGhost(ctx, sessionId)
     }
+    // DSH 0.4.0-rc.1 keeps an idle live Agent's write handle, so the registry
+    // reservation refuses a Session that is not running any work. When this
+    // Host itself still holds that idle Agent, re-check both gates and remove
+    // the Session's validated JSONL directory directly. A Session busy for any
+    // other reason (for example another process) stays a session-busy refusal.
+    if (isBusyDeletionError(error, sessionId) && liveAgentOf(ctx, sessionId) !== undefined) {
+      return deleteIdleLiveSessionDirectly(ctx, sessionId)
+    }
     return failure(deleteFailureCode(error), errorMessage(error))
   }
 
@@ -336,6 +353,91 @@ function deleteFailureCode(error) {
 }
 
 /**
+ * Whether a registry deletion failure means the deletion reservation could not
+ * be taken because the Session still has a live writer or stop did not settle.
+ * @param error - thrown value from `workspaceRegistry.deleteSession`.
+ * @param sessionId - the requested root Session id.
+ * @returns true when the error names the root as busy.
+ */
+function isBusyDeletionError(error, sessionId) {
+  return error instanceof Error
+    && (error.name === 'WorkspaceSessionReleaseTimeoutError' || error.name === 'SessionAlreadyOwnedError')
+    && (error.sessionId === undefined || error.sessionId === sessionId)
+}
+
+/**
+ * Read the live Agent for a Session from this Host without requiring the agents
+ * service to be composed: the fallback only applies when this Host itself holds
+ * the idle writer. A missing service or lookup answers undefined.
+ * @param ctx - Host context.
+ * @param sessionId - validated Session id.
+ * @returns the live Agent, when this Host has one for the Session.
+ */
+function liveAgentOf(ctx, sessionId) {
+  try {
+    const agents = typeof ctx.get === 'function' ? ctx.get('agents') : ctx.agents
+    return agents !== null && agents !== undefined && typeof agents.get === 'function'
+      ? agents.get(sessionId)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Remove an archived, idle Session whose only blocker is the idle live Agent
+ * this Host keeps resident (DSH 0.4.0-rc.1). Both gates are re-read before any
+ * filesystem write. The directory must be the Session's own safe JSONL
+ * directory; the same derived cleanup as a ghost deletion then runs, with the
+ * returned `deleted` flag saying whether the directory was actually removed.
+ * @param ctx - Host context carrying sessionPersistence and workspaceRegistry.
+ * @param sessionId - validated Session id.
+ * @returns a successful deletion result, or a refusal in the route shape.
+ */
+async function deleteIdleLiveSessionDirectly(ctx, sessionId) {
+  if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+    return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
+  }
+  if (await sessionHasWork(ctx, sessionId)) {
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' has work running again; try later`)
+  }
+
+  let directory
+  try {
+    directory = await sessionDirectoryOf(ctx, sessionId)
+  } catch (error) {
+    return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
+  }
+
+  // Re-read the gates immediately before the fallback write: an unarchive or
+  // newly started work that landed during the metadata read must win.
+  if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+    return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
+  }
+  if (await sessionHasWork(ctx, sessionId)) {
+    return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' has work running again; try later`)
+  }
+
+  let deleted = false
+  if (directory !== undefined) {
+    try {
+      deleted = await deleteSessionDirectory(directory)
+    } catch (error) {
+      // A recursive delete can unlink the log before failing to remove the
+      // directory while the live Agent still holds a handle. The log is what
+      // "deleted" means; look before turning a finished deletion into an error.
+      if (await holdsSessionLog(directory)) {
+        return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
+      }
+      ctx.logger.warn(`dsh-session-archive-delete: deleted the log of '${sessionId}' but could not remove '${directory}'`, error)
+      deleted = true
+    }
+  }
+
+  return finalizeDerivedCleanup(ctx, sessionId, deleted)
+}
+
+/**
  * Finish a ghost deletion after the registry refused an unknown root: its log
  * is already gone, so only the derived records remain. Each step is idempotent
  * and separately wrapped; a failure is logged instead of turning the cleanup
@@ -345,6 +447,20 @@ function deleteFailureCode(error) {
  * @returns a successful result with `deleted: false`.
  */
 async function finalizeGhost(ctx, sessionId) {
+  return finalizeDerivedCleanup(ctx, sessionId, false)
+}
+
+/**
+ * Clear the derived records of a Session whose history was already removed by
+ * the direct fallback or was already absent (ghost). Each step is idempotent
+ * and separately wrapped; a failure is logged instead of turning completed
+ * cleanup into an error response.
+ * @param ctx - Host context.
+ * @param sessionId - validated Session id.
+ * @param deleted - whether the directory was removed by the caller.
+ * @returns a successful result carrying `deleted`.
+ */
+async function finalizeDerivedCleanup(ctx, sessionId, deleted) {
   try {
     await detachFromWorkspaces(ctx, sessionId)
   } catch (error) {
@@ -354,10 +470,10 @@ async function finalizeGhost(ctx, sessionId) {
   try {
     await ctx.workspaceRegistry.unarchiveSession(sessionId)
   } catch (error) {
-    ctx.logger.warn(`dsh-session-archive-delete: cleared the ghost '${sessionId}' but could not remove its archive bit`, error)
+    ctx.logger.warn(`dsh-session-archive-delete: deleted '${sessionId}' but could not remove its archive bit`, error)
   }
   await sweepLegacyCopies(ctx, sessionId)
-  return { ok: true, value: { sessionId, deleted: false } }
+  return { ok: true, value: { sessionId, deleted } }
 }
 
 /**
@@ -427,6 +543,106 @@ async function sessionHasWork(ctx, sessionId) {
     ctx.logger.warn(`dsh-session-archive-delete: could not read the activity of '${sessionId}'`, error)
     return true
   }
+}
+
+/**
+ * Resolve the Session-owned JSONL directory the persistence backend
+ * materialized for the direct fallback. The directory must be named exactly
+ * after the Session, must not be a link, must hold at least one Session log,
+ * and must contain no subdirectory.
+ * @param ctx - Host context with `sessionPersistence`.
+ * @param sessionId - validated Session id.
+ * @returns the directory, or undefined when nothing was materialized.
+ */
+async function sessionDirectoryOf(ctx, sessionId) {
+  let snapshot
+  try {
+    snapshot = await ctx.sessionPersistence.stat(sessionId)
+  } catch (error) {
+    if (isMissing(error)) return undefined
+    throw error
+  }
+  const location = snapshot?.location
+  if (location === undefined) return undefined
+  if (location.kind !== 'jsonl' || typeof location.path !== 'string' || location.path.length === 0) {
+    throw new Error(`refusing to remove '${sessionId}' directly: it has no JSONL Session directory`)
+  }
+  const directory = dirname(location.path)
+  if (directory === dirname(directory) || basename(directory) !== sessionId) {
+    // The JSONL backend stores each Session under <project>/<encodeSegment(id)>;
+    // every id this endpoint accepts encodes to itself. Anything else would be a
+    // project directory in a flat layout or a filesystem root — never this Session.
+    throw new Error(`refusing to delete '${directory}': it is not this Session's own directory`)
+  }
+  let info
+  try {
+    info = await lstat(directory)
+  } catch (error) {
+    if (isMissing(error)) return undefined
+    throw error
+  }
+  // A link would be unlinked while its target survives, so the deletion would
+  // report success and leave the log in place.
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`refusing to delete '${directory}': it is not a directory this plugin may remove`)
+  }
+  let entries
+  try {
+    entries = await readdir(directory, { withFileTypes: true })
+  } catch (error) {
+    if (isMissing(error)) return undefined
+    throw error
+  }
+  if (entries.some(entry => entry.isDirectory())) {
+    throw new Error(`refusing to delete '${directory}': it contains a subdirectory`)
+  }
+  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name)
+  if (files.length > 0 && !files.some(name => SESSION_LOG.test(name))) {
+    throw new Error(`refusing to delete '${directory}': it does not hold a Session log`)
+  }
+  // An empty directory is the leftover of an interrupted deletion; removing it
+  // finishes that deletion.
+  return directory
+}
+
+/**
+ * Remove one Session directory for good.
+ * @param directory - materialized Session directory.
+ * @returns true when it was removed, false when it had already vanished.
+ */
+async function deleteSessionDirectory(directory) {
+  if (await missing(directory)) return false
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 })
+  return true
+}
+
+/**
+ * Whether a Session directory still holds a Session log.
+ * A log that is open elsewhere can already be unlinked and answer `EPERM` or
+ * `ENOENT` on a stat while still being listed; that file does not keep the
+ * Session alive.
+ * @param directory - the Session's own directory.
+ * @returns true when a log file is still present and readable as a path.
+ */
+async function holdsSessionLog(directory) {
+  let entries
+  try {
+    entries = await readdir(directory)
+  } catch (error) {
+    if (isMissing(error)) return false
+    throw error
+  }
+  for (const name of entries) {
+    if (!SESSION_LOG.test(name)) continue
+    try {
+      await lstat(join(directory, name))
+      return true
+    } catch (error) {
+      if (isMissing(error) || error.code === 'EPERM') continue
+      throw error
+    }
+  }
+  return false
 }
 
 /**
@@ -533,6 +749,17 @@ function dshHome() {
 /** Whether a filesystem observation means "nothing is there". */
 function isMissing(error) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+}
+
+/** Whether a path no longer exists. */
+async function missing(path) {
+  try {
+    await stat(path)
+    return false
+  } catch (error) {
+    if (isMissing(error)) return true
+    throw error
+  }
 }
 
 /** One failure in the route's result shape. */

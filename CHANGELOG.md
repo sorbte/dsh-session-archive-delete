@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.1] - 2026-12-27
+
+### Fixed
+
+- **Deleting an idle archived Session that is still live in the current Host no longer fails
+  with "still has unfinished work".** DSH 0.4.0-rc.1 keeps an idle live Agent's write handle
+  until the Host unloads, so `workspaceRegistry.deleteSession` refuses the deletion
+  reservation with `SessionAlreadyOwnedError` even when the turn has ended, the inbox is
+  empty and every job is settled. When the registry refuses only for that in-process idle
+  writer, the Host now re-checks the archive and idle gates, validates the Session's own
+  JSONL directory (same id, no link, no subdirectory, at least one Session log), removes that
+  directory directly, and clears the Workspace account, archive bit, row and legacy trash
+  copy with the same idempotent cleanup as a ghost deletion. A lock held by another process
+  and any Session whose work starts again are still refused before any write.
+- `session-busy` now has its own localized message ("still owned by another window or
+  process") instead of sharing the `session-live` "unfinished work" text. External-process
+  locks and busy descendants stay refusals; they never enter the direct fallback.
+- Documentation now records the DSH 0.4.0-rc.1 live-writer workaround, its exact guards and
+  its residual limitation: the direct fallback removes only the target Session's own
+  directory and leaves that idle live Agent resident in the current Host until DSH restarts.
+
 ## [4.0.0] - 2026-12-27
 
 ### Changed

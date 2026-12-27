@@ -28,7 +28,8 @@ or if `package.json` sets `"private": true`.
 - ES modules, Node built-ins only; no runtime dependencies.
 - **The deletion path is the risky part.** Keep the gates in `host.js` in the order the
   manual documents, keep every refusal ahead of the `workspaceRegistry.deleteSession` call
-  and any later legacy `rm`, and do not move a check after either destructive step.
+  and the guarded direct-removal fallback (including any later legacy `rm`), and do not move
+  a check after either destructive step.
 - Every post-deletion step stays idempotent and separately wrapped: a failure there must not
   turn a completed deletion into an error response.
 - The browser half owns no state beyond one pending confirmation. Register styles,

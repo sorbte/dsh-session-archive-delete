@@ -46,6 +46,7 @@ window.__ModuleLoader__.load({
       'error.timeout': '删除请求超时，请刷新页面确认结果',
       'error.notArchived': '只有已归档的会话可以删除',
       'error.sessionLive': '会话还有未结束的工作，请稍后重试',
+      'error.sessionBusy': '会话仍被另一个窗口或进程占用，请关闭后重试',
       'error.unsupported': '当前会话存储后端不支持删除',
       'error.subagent': '子代理或侧会话只能随创建它的会话一起删除',
       'error.failed': '删除失败',
@@ -99,6 +100,7 @@ window.__ModuleLoader__.load({
       'error.timeout': 'The delete request timed out. Reload the page to confirm the outcome.',
       'error.notArchived': 'Only archived sessions can be deleted',
       'error.sessionLive': 'The session still has unfinished work. Try again in a moment.',
+      'error.sessionBusy': 'The session is still owned by another window or process. Close it and try again.',
       'error.unsupported': 'The active session storage backend does not support deletion',
       'error.subagent': 'A subagent or side-conversation session can only be deleted together with the session that created it',
       'error.failed': 'Delete failed',
@@ -555,7 +557,7 @@ window.__ModuleLoader__.load({
       switch (code) {
         case 'dsh-session-archive-delete/not-archived': return t('error.notArchived')
         case 'dsh-session-archive-delete/session-live': return t('error.sessionLive')
-        case 'dsh-session-archive-delete/session-busy': return t('error.sessionLive')
+        case 'dsh-session-archive-delete/session-busy': return t('error.sessionBusy')
         case 'dsh-session-archive-delete/delete-unsupported': return t('error.unsupported')
         case 'dsh-session-archive-delete/subagent-session': return t('error.subagent')
         case 'dsh-session-archive-delete/delete-failed': return t('toast.failed')
