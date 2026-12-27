@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-archive-delete",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "type": "module",
   "description": "Delete archived Sessions in DeepSeek Harness: a row trash button and Session-menu action for single deletion, plus an archived-only picker grouped by workspace with tri-state workspace checkboxes, per-session checkboxes, a live progress stream, partial-failure report and failed-only retry. Every deletion is confirmed in a DSH-styled dialog before the stored log is removed.",
   "keywords": [
