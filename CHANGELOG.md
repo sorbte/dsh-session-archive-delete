@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-27
+
+### Changed
+
+- **DeepSeek Harness 0.4.0 compatibility.** `engines.dsh` is now `^0.4.0-rc.1`. DSH 0.3 is no
+  longer supported by this line; users on 0.3 should stay on 3.1.1.
+- **Deletion uses the 0.4.0 Workspace registry lifecycle.** `deleteArchivedSession` keeps the
+  payload, archived and idle gates (including the pre-deletion re-check), then delegates the
+  permanent removal to `workspaceRegistry.deleteSession`. DSH now stops live holders, takes
+  the deletion write locks, removes the Session together with the subagent and
+  side-conversation descendants it created, clears Workspace membership, archive and pin
+  records, and notifies derived indexes through the persistence backend.
+- The Host still publishes `api-session/removed` for the deleted root and every descendant
+  reported by the registry, and still sweeps only the requested Session's legacy 1.x trash
+  copies. An archived ghost whose root is already gone is cleaned up idempotently and
+  reports `deleted: false`.
+- Route refusals now include `session-busy` (release timeout or another process holds the
+  deletion lock), `delete-unsupported` (backend reports `delete: false`, such as SQLite) and
+  `subagent-session` (a subagent root with a live creator). The old `unreadable` directory
+  refusal is gone because directory ownership and artifact validation belong to DSH's
+  deletion path. Both new codes and `session-live` are localized in the browser dialog and
+  batch failure report.
+- The confirmation and batch notes now state that subagent and side-conversation logs
+  created by the Session are deleted with it, while shared attachments are not affected.
+  Dialog specs, READMEs and the manual describe the 0.4.0 behavior and requirements.
+- Context-menu resolution continues to accept DSH 0.4.0's unwrapped
+  `{ sessionId, displayTitle }` target as well as the older `{ value: ... }` envelope.
+
+### Removed
+
+- The direct `rm` of Session directories and the plugin's own directory shape/link checks.
+  Those safety checks are now owned by the Session persistence backend and the Workspace
+  registry; the plugin keeps its gates and refusal ordering ahead of the registry call.
+
+### Fixed
+
+- Loading is accepted on the running 0.4.0-rc.1 runtime instead of being refused as
+  `incompatible-version` by the stale 0.3 requirement.
+- Batch selection, selection toolbar, bottom dock, row trash action, context-menu item,
+  single confirmation and batch progress/report were exercised against DSH 0.4.0-rc.1 with
+  real archived Sessions and stored workspace data.
+
 ## [3.1.1] - 2026-12-17
 
 ### Changed

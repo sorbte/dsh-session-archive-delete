@@ -186,8 +186,9 @@ base surface/tokens. It is 460 px wide at most and capped to the viewport; the c
 internally. Its phases are:
 
 1. **Confirm** — title `Delete N sessions permanently?`, irreversible-log description, an
-   internally scrollable target list of `{title, workspace}` rows, the subagent/attachment
-   note, Cancel and outline-danger Delete permanently. No request exists until this button.
+   internally scrollable target list of `{title, workspace}` rows, the descendant-log and
+   attachment note, Cancel and outline-danger Delete permanently. No request exists until
+   this button.
    Cancel, close, mask or Escape closes only the dialog and keeps selection unchanged.
 2. **Deleting** — all buttons are disabled and focus stays in the dialog. The real
    `done / total` count and progress bar advance on each NDJSON result line received; no
@@ -216,65 +217,81 @@ The dialog is described by [docs/dialog/confirm-light.html](dialog/confirm-light
 
 ## Deletion gates
 
-A deletion passes these in order. Every refusal leaves the Session untouched.
+A deletion passes these in order. Every refusal raised by the plugin's own gates happens
+before the registry is called; registry refusals before any write leave the Session
+untouched, while a failure after history removal follows DSH's contract (already removed
+members stay removed and remaining members keep their registry state).
 
 1. **Payload shape** — `sessionId` must be a string matching
-   `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`. Anything else never reaches the filesystem.
+   `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`. Anything else never reaches the registry.
 2. **Archived** — the id must be in `workspaceRegistry.archivedSessionIds`. This is the same
    set the browser gates on, so an unarchived Session has no entry, and the route refuses it.
 3. **Idle** — the composed activity providers (`workspace/session-activity` waterfall) must
    report no running work: no turn in progress, no subagent, no background job, no scheduled
    task. A provider that throws, or that answers with no list, is treated as running work, so
    a broken provider refuses the deletion instead of allowing it.
-4. **Directory resolution** — `sessionPersistence.stat(sessionId)` supplies the materialized
-   log location. An absent log is a **ghost** archive entry: the deletion still clears the
-   bookkeeping and reports `deleted: false`.
-5. **Ownership and shape** — the resolved directory must be named exactly after the Session,
-   must not be a link, must hold at least one `session[.vN].jsonl[.zstd]` file, and must
-   contain no subdirectory. A flat-layout project directory or a filesystem root is refused.
-   An empty directory is accepted: it is the leftover of an interrupted deletion, and removing
-   it finishes that deletion.
-6. **Re-check** — the archive bit and the activity providers are read again immediately
-   before `rm`, so an unarchive or a newly started turn that landed meanwhile wins.
+4. **Re-check** — the archive bit and the activity providers are read again immediately
+   before the deletion is handed to the registry, so an unarchive or a newly started turn
+   that landed meanwhile wins.
+5. **Registry deletion** — `workspaceRegistry.deleteSession(sessionId)` performs the
+   permanent deletion under DSH 0.4.0's contract:
+   - it refuses an unknown live-and-stored root (`WorkspaceUnknownSessionError`), a subagent
+     root whose creator still exists (`WorkspaceSessionDeleteOriginError`), a persistence
+     backend that reports `capabilities().delete === false`
+     (`WorkspaceSessionDeleteUnsupportedError`), running work that does not release within
+     `deleteReleaseTimeoutMs` (`WorkspaceSessionReleaseTimeoutError`), and a write lock held
+     by another process (`SessionAlreadyOwnedError`);
+   - it dispatches `workspace/session-stop` for the whole deletion set, takes each member's
+     deletion reservation, removes stored history descendants-first (the root plus its
+     `subagent` and `side` descendants), checks which members are gone, clears their header
+     index, Workspace accounts, archive bits and pins, and announces
+     `workspace/session-deleted`;
+   - a filesystem or registry-update failure is reported as
+     `WorkspaceSessionDeleteFailedError`; members that still exist keep their registry state.
+
+   An archived id whose root is already gone is a **ghost** entry: the registry refuses it as
+   unknown, and the route clears the derived records idempotently and reports
+   `deleted: false` instead of failing.
 
 ## What is removed, and what is not
 
-Removed with the Session:
+Removed with the Session by the registry's deletion:
 
-- its log directory — `session*.jsonl`, `session*.jsonl.zstd`, the write lease, and any other
-  file inside that one directory;
-- its entry in the durable archive set;
-- its membership in every Workspace that still lists it;
-- its row in the current page, through `api-session/removed`;
-- a 1.x trash copy of *this* Session, if one exists (see below).
+- its stored history (for the JSONL backend, the Session directory with its
+  `session*.jsonl[.zstd]`, write lease and any other file inside that directory);
+- the subagent and side-conversation Sessions it created, together with their stored
+  history and descendant logs;
+- its entry in the durable archive set and pin set;
+- its membership in every Workspace that lists it;
+- its row (and the rows of deleted descendants) in the current page, through
+  `api-session/removed`;
+- a 1.x trash copy of *this* Session, if one exists (swept by this plugin after success).
 
 Not removed:
 
-- descendant subagent Session logs — they become orphaned and unreachable;
-- attachments — they live in a shared content-addressed store other Sessions may cite;
+- ordinary forks of the Session — each keeps its own copied history;
+- shared attachments — they live in a content-addressed store other Sessions may cite;
 - another Session's 1.x trash copy;
-- projection-cache rows — read-only derived data that cannot bring the Session back.
+- files outside the Session persistence backend's own artifacts.
 
 ## Bookkeeping
 
-The log is deleted first; everything after it is idempotent, so a retried request finishes
-whatever an interrupted one left behind. Each step is wrapped separately and a failure is
+The registry owns durable deletion and registry cleanup. After `deleteSession` resolves,
+this plugin performs only two idempotent follow-ups, each wrapped separately. A failure is
 logged as a warning rather than turned into an error response, because the deletion has
 already happened:
 
-1. detach the id from every Workspace that still accounts it;
-2. publish `api-session/removed` so the page drops the row;
-3. clear the archive bit;
-4. sweep the legacy trash copies of this Session.
-
-A recursive delete that unlinks the log but cannot remove the directory — Windows refuses
-while another handle still holds the file — counts as deleted: the leftover directory is
-logged, and a later delete of the same Session removes it (an empty Session directory is
-accepted, see the gates).
+1. publish `api-session/removed` for the root and every id the registry reported deleted, so
+   the page drops their rows;
+2. sweep the legacy 1.x trash copies of the requested Session.
 
 A warning in the Host log names the affected Session and the step that failed. Repeating
-the same delete from the UI is a safe way to retry the remaining steps when the log is
-already gone.
+the same delete from the UI is a safe way to retry the remaining legacy sweep when the log
+is already gone.
+
+The ghost path uses the same idempotent steps because no registry deletion ran: detach the
+id from every Workspace that still accounts it, publish `api-session/removed`, clear the
+archive bit, and sweep legacy copies. Each step is separately wrapped.
 
 ## Route contract
 
@@ -291,8 +308,8 @@ Success:
 { "ok": true, "value": { "sessionId": "<id>", "deleted": true } }
 ```
 
-`deleted: false` means the log directory was already gone and only the bookkeeping was
-cleaned up.
+`deleted: false` means the archived root was a ghost: neither live nor stored, so only the
+derived bookkeeping was cleaned up.
 
 Failure:
 
@@ -306,8 +323,10 @@ Failure:
 | `dsh-session-archive-delete/invalid-session` | 200 | `sessionId` missing or not a single safe path segment |
 | `dsh-session-archive-delete/not-archived` | 200 | the Session is not archived, or was unarchived mid-flight |
 | `dsh-session-archive-delete/session-live` | 200 | the Session still has running work, or the activity providers could not be read |
-| `dsh-session-archive-delete/unreadable` | 200 | the directory could not be resolved, is not this Session's own directory, is a link, or does not hold one Session log |
-| `dsh-session-archive-delete/delete-failed` | 200 | the filesystem refused the removal |
+| `dsh-session-archive-delete/session-busy` | 200 | release timed out or another process holds the deletion lock |
+| `dsh-session-archive-delete/delete-unsupported` | 200 | the persistence backend reports `delete: false` (for example SQLite) |
+| `dsh-session-archive-delete/subagent-session` | 200 | a subagent root was requested; delete its creator instead |
+| `dsh-session-archive-delete/delete-failed` | 200 | the registry refused at the filesystem, lock or registry-update step |
 
 Refusals answer HTTP 200 with `ok: false` so the browser reads one shape; the code is the
 contract, and the dialog maps it to the reader's language.
@@ -391,14 +410,16 @@ Windows).
 | Piece | Role |
 |---|---|
 | `apply(ctx)` | registers the fetch route through `ctx.connection.fetch.register` and owns its lifetime with `ctx.effect` |
-| `deleteArchivedSession(ctx, payload)` | the deletion core: gates, filesystem, bookkeeping |
+| `deleteArchivedSession(ctx, payload)` | the deletion core: gates, registry delegation, ghost cleanup, removal publication and legacy sweep |
 | `deleteArchivedSessions(ctx, payload)` | validates/deduplicates a batch and aggregates per-item single-delete results |
 | `streamArchivedSessions` | NDJSON `ReadableStream`: emits each item's result line as it settles |
 | `sessionHasWork` | reads the activity waterfall; fail-closed |
-| `sessionDirectoryOf` | resolves and validates the Session's own directory |
-| `deleteSessionDirectory` | `rm` with retries; reports whether anything was there |
+| `deleteThroughRegistry` | calls `workspaceRegistry.deleteSession`, refusing a runtime without it |
+| `isUnknownSessionError` / `deleteFailureCode` | maps native registry errors to route codes |
+| `finalizeGhost` | idempotent derived cleanup for an archived root already gone |
+| `publishRemoval` / `emitRemoved` | publishes `api-session/removed` for deleted ids |
 | `removeLegacyCopies` | the 1.x sweep |
-| `detachFromWorkspaces` | removes the id from every Workspace account |
+| `detachFromWorkspaces` | removes the id from every Workspace account (ghost path only) |
 
 `client.js` (browser half) registers these contributions:
 
@@ -427,21 +448,28 @@ storage.
 | Installing reports "cannot determine which package was installed" (无法从依赖变更中确定安装了哪一个包) | the bundle is already in the profile, so `pnpm add` left its dependency as it was and the manager's dependency diff named no new package | reload — a directory install is linked, so edits need no reinstall. To force a fresh install, remove the bundle first, then add it again |
 | Dialog reports "only archived sessions can be deleted" | the Session was unarchived between opening the menu and confirming | archive it again, or leave it |
 | Dialog or failure report says "still has unfinished work" | a turn, subagent, job or scheduled task is running | wait for it to finish, then retry (a failed batch row stays selected) |
-| Dialog reports the log could not be read | the Session directory has a subdirectory, is a link, or has no Session log | inspect the directory under the project folder; nothing was deleted |
-| The row comes back after a reload | a bookkeeping step failed, so the durable archive entry survived even though the log is gone | the Host log names the failed step; delete the Session again to retry it. Restarting DSH does not clear the archive set |
+| Dialog says the session is busy | another process holds the write lock, or a live holder did not release within `deleteReleaseTimeoutMs` | close the other process or wait for its work to settle, then retry |
+| Dialog says the storage backend does not support deletion | the active Session persistence backend reports `delete: false` (the bundled SQLite backend does) | switch to the bundled JSONL backend; nothing was deleted |
+| Dialog says a subagent or side-conversation can only be deleted with its creator | the requested root is a subagent whose creator still exists | delete the creator Session instead |
+| The row comes back after a reload | a registry cleanup step failed, so the durable archive entry survived even though the log is gone | the Host log names the failed step; delete the Session again to retry the ghost cleanup |
 
 ## Known limitations
 
 - **Web UI only.** There is no agent tool for deleting Sessions.
 - **Deletion is final.** No undo, no recovery folder; archiving is the reversible step.
-- **A resident Session is an edge case.** Archiving releases the page's reference, so a
-  Session is normally not resident when you delete it. If another browser tab still holds it
-  open, its handle keeps writing into an unlinked file, and the write lease that lived inside
-  the deleted directory is gone. Close that tab, or restart DSH, before deleting.
-- **Derived data is not reclaimed.** Subagent logs, attachments, and projection-cache rows
-  are outside the deleted directory.
-- **The flat JSONL layout is assumed.** A directory that gains a subdirectory is refused
-  rather than deleted.
+- **Descendants are deleted together.** The Session and the subagent and side-conversation
+  Sessions it created are removed together. Ordinary forks keep their own copied history.
+  Shared attachments in the content-addressed store are not reclaimed.
+- **The backend must support deletion.** Session persistence reports the capability through
+  `capabilities().delete`. The bundled JSONL backend supports it; the optional SQLite backend
+  reports `delete: false`, so the deletion is refused with a localized explanation and
+  nothing is changed.
+- **Busy Sessions are refused.** A Session held by another process, or whose running work
+  does not release within DSH's `deleteReleaseTimeoutMs`, is refused before any files are
+  removed; close the holding process or wait for work to settle and retry.
+- **Derived data follows backend notifications.** After deletion the backend emits
+  `session-persistence/flush`; search and projection caches react to that notification.
+  Shared attachments and other Sessions' legacy trash copies are outside the deletion.
 - **The archive re-check is not atomic with the registry.** The registry serialises its own
   writes; this route narrows the window with two reads but cannot close it. A last-moment
   unarchive can still lose to a deletion that started first.

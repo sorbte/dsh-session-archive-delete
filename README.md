@@ -44,12 +44,13 @@ confirm through a dialog that matches DSH's own dialogs.
   refusal never rolls back successful items: the report keeps only the failed rows with
   their reasons, leaves them selected in place, and **Retry failed sessions** resubmits only
   those ids. Closing the report or cancelling confirmation keeps the current selection.
-- Confirming removes the Session's log directory and clears its archive bit; the row leaves
-  the list without a page reload and without restarting DSH.
+- Confirming hands the Session to DSH's own deletion path: it stops live holders, takes the
+  write lock, removes the Session together with its subagent and side-conversation
+  descendants, and clears the Workspace account, archive bit and pin. The row leaves the
+  list without a page reload and without restarting DSH.
 - Deletion is final. Nothing is kept for recovery — archive first if you may want it back.
-- A Session whose log another handle still holds open deletes cleanly: the Node runtime DSH
-  ships opens logs with delete sharing, so the file is unlinked under the open handle. If a
-  runtime locks the file instead, the deletion is refused and nothing is half-deleted.
+- A Session still owned by another process, or whose running work cannot be released in
+  time, is refused before anything is deleted; there is no half-deleted Session.
 - Two authenticated exact routes on the Host: single delete, plus batch delete answering
   with either a JSON aggregate or an NDJSON per-item result stream. No configuration, no
   network egress, no build step.
@@ -66,9 +67,9 @@ flowchart LR
   HEAD["workspace checklist icon"] --> PICK["archived-only picker by workspace<br/>workspace + session checkboxes · select all · cancel"]
   PICK --> BATCH{"batch confirmation<br/>title + workspace list"}
   BATCH -->|confirm| ROUTE["POST …/delete-batch<br/>NDJSON per-item results"]
-  ONE --> GATE{"archived · idle · own directory"}
+  ONE --> GATE{"archived · idle"}
   ROUTE --> GATE
-  GATE -->|pass| DEL["remove that log directory<br/>clear archive + workspace entry"]
+  GATE -->|pass| DEL["DSH registry deletion<br/>stop holders · write locks · descendants<br/>clear Workspace / archive / pin"]
   GATE -->|refuse| NOTE["reason shown in dialog or failure report"]
   DEL --> GONE["row disappears; progress +1"]
   NOTE --> RETRY["failed rows stay selected;<br/>retry only undeleted ids"]
@@ -119,9 +120,9 @@ Nothing else to configure. The plugin has no settings, no agent tool, and no egr
    depend on this filter.
 2. Hover an archived row and press the trash button at the end of its action strip (after
    **Unarchive**), or open the `…` menu and choose **Delete session**.
-3. Confirm in the dialog. The log is deleted, a success notice reports the outcome, and the
-   row disappears. A refused deletion is shown inside the dialog, which stays open with its
-   reason and a retry path.
+3. Confirm in the dialog. DSH deletes the Session and its descendant logs, a success notice
+   reports the outcome, and the row disappears. A refused deletion is shown inside the
+   dialog, which stays open with its reason and a retry path.
 4. **Batch delete:** press the checklist button at the right of the workspace header. It
    opens a dedicated archived-only picker in place of the normal browsing list; closing it
    restores the untouched native tree/flat list.
@@ -166,29 +167,35 @@ its log until you delete it, and can be restored from the archived filter.
   cannot call it. An API connection authenticated with the owner token is an owner peer,
   so it can.
 - The single body is one field, `sessionId`; a batch body is `{ sessionIds: string[] }`.
-  The Host validates the whole envelope before the first file is touched and rejects empty
-  arrays, non-strings or unsafe ids. Duplicate ids are collapsed in first-seen order. Both
-  routes accept POST only.
-- Batch items run one at a time, and each independently passes the exact same archive,
-  running-work and directory-ownership gates as a single delete. A refusal or unexpected
-  throw belongs to that item only and never stops the rest. JSON callers receive aggregate
-  `results/deleted/failed`; the UI sends `Accept: application/x-ndjson` to update real
-  progress from each result line. The batch stream has a five-minute overall deadline.
-- The resolved directory must be exactly this Session's own directory and must hold one
-  Session log and no subdirectory. Anything else is refused rather than deleted.
+  The Host validates the whole envelope before the registry is asked to delete anything and
+  rejects empty arrays, non-strings or unsafe ids. Duplicate ids are collapsed in first-seen
+  order. Both routes accept POST only.
+- Batch items run one at a time, and each independently passes the exact same archive and
+  running-work gates as a single delete. A refusal or unexpected throw belongs to that item
+  only and never stops the rest. JSON callers receive aggregate `results/deleted/failed`;
+  the UI sends `Accept: application/x-ndjson` to update real progress from each result
+  line. The batch stream has a five-minute overall deadline.
 - The Host re-checks the archive bit and running work immediately before deleting, so an
   unarchive or a newly started turn that lands in between wins over the deletion.
-- Only the target Session is touched. Subagent logs, attachments, projection caches and
-  other Sessions' legacy trash copies are left alone.
+- The actual removal is delegated to DSH 0.4.0's `workspaceRegistry.deleteSession`. The
+  registry stops the Session's live holders, takes the deletion write locks, and removes the
+  stored history descendants-first. It refuses an unknown root, a subagent root whose
+  creator still exists, a persistence backend without delete capability, a Session held by
+  another process, or a failed release before changing anything.
+- The target Session is removed together with the subagent and side-conversation descendants
+  it created. Ordinary forks keep their own copied history; shared attachments and other
+  Sessions' legacy trash copies are left alone.
 
 ## Compatibility
 
-- DeepSeek Harness with the Web UI, **0.3.0-rc.2 and later 0.3.x**. The embedded batch
-  controls rely on that release's workspace header (`data-sidebar-workspace-header`), native
-  sidebar scroller (`data-sidebar-scrollport`), workspace/session snapshots and sidebar HOC
-  slot. Normal browsing rows are not modified. The bundle uses the workspace and
-  context-menu client plugins (`dsh.bundle` + `dsh.client` in
-  `package.json`).
+- DeepSeek Harness with the Web UI, **0.4.0-rc.1 and later 0.4.x**. The deletion path uses
+  that release's stop-on-deletion, write-lock reservation and
+  `workspaceRegistry.deleteSession` contract. The embedded batch controls rely on the
+  workspace header (`data-sidebar-workspace-header`), native sidebar scroller
+  (`data-sidebar-scrollport`), workspace/session snapshots and sidebar HOC slot. Normal
+  browsing rows are not modified. The bundle uses the workspace and context-menu client
+  plugins (`dsh.bundle` + `dsh.client` in `package.json`). The 3.x line remains the last
+  release that supports DSH 0.3.
 - Node.js >= 20.11 is only needed for development; the plugin itself runs inside DSH.
 - No runtime dependencies, and no build step: both halves are plain ES modules.
 
@@ -230,17 +237,17 @@ material.
 
 - The action lives in the Web UI only; there is no agent tool for deleting Sessions.
 - **Deletion is final.** There is no undo beyond archiving first, and no recovery folder.
-- Only the target Session's directory is deleted: its log, its lock file, and any other file
-  inside that one directory. Descendant subagent logs become orphaned, and attachments in
-  the shared content-addressed store are not reclaimed.
-- A Session that is still resident in the running Host (for example, open in another
-  browser tab) may keep writing to a handle whose file has been unlinked. Close it, or
-  restart DSH, before deleting.
-- A deleted Session's projection-cache row can remain until it is overwritten; it is
-  read-only derived data and cannot bring the Session back.
-- The deletion core supports the current flat JSONL layout
-  (`<project>/<id>/session[.vN].jsonl[.zstd]`). A Session directory that gains a
-  subdirectory is reported as unreadable rather than deleted.
+- The Session and its subagent and side-conversation descendants are deleted together.
+  Ordinary forks keep their own copied history. Attachments in the shared
+  content-addressed store are not reclaimed.
+- The Session persistence backend must support deletion (`capabilities().delete`). The
+  bundled JSONL backend does; the optional SQLite backend reports `delete: false`, so the
+  deletion is refused with a localized explanation and nothing is changed.
+- A Session held by another process, or one whose work does not release within DSH's
+  `deleteReleaseTimeoutMs`, is refused before any files are removed; close the other
+  process or wait for the work to settle and retry.
+- Shared attachments and other Sessions' legacy 1.x trash copies are not touched. The
+  backend notifies derived indexes through `session-persistence/flush` after a deletion.
 
 The manual covers the gates, the exact route contract, every error code, and the
 bookkeeping steps: [docs/DETAIL.md](docs/DETAIL.md).

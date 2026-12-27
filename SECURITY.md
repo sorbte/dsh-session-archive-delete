@@ -4,8 +4,9 @@
 
 | Version | Supported |
 | --- | --- |
-| 2.1.x | Yes |
-| 2.0.x | Yes |
+| 4.x | Yes |
+| 3.x | No |
+| 2.x | No |
 | 1.x | No |
 
 ## Reporting a vulnerability
@@ -24,11 +25,11 @@ the DSH version, reproduction steps, and the expected impact.
   defect, not a cosmetic one.
 - The route is an exact fetch route on the shared `/api` channel: owner peers only, on top
   of the normal browser cookie authentication. Anything that lets a non-owner principal
-  reach it, or that lets a request name a path outside the target Session's own directory,
-  is in scope.
-- Session ids are validated before they reach the filesystem, and the resolved directory is
-  checked against the Session's own id. Symlink, junction, and path-traversal tricks that
-  defeat those checks are in scope.
+  reach it, or that lets a request delete a Session other than the validated archived target
+  (and its descendants under DSH's deletion contract), is in scope.
+- Session ids are validated before they reach the Workspace registry, and the registry's
+  deletion path resolves and validates the Session's stored artifacts. Symlink, junction and
+  path-traversal tricks that defeat those checks are in scope.
 - The plugin keeps no state outside the Session store and DSH's own bookkeeping, sends
   nothing off the machine, and handles no credentials. A report about data leaving the host
   would be a different plugin.

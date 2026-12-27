@@ -55,8 +55,8 @@ Prefer adding local-only directories to `.gitignore` over deleting the developer
 - Keep runtime dependencies at zero unless explicitly approved; use Node built-ins and the
   DSH/React interfaces already consumed by the client.
 - The deletion path is the risky part. Keep the gates in `host.js` in the order the manual
-  documents, keep every refusal ahead of the first filesystem write, and never move a check
-  after `rm`.
+  documents, keep every refusal ahead of the `workspaceRegistry.deleteSession` call and any
+  later legacy `rm`, and never move a check after either destructive step.
 - Every post-deletion step stays idempotent and separately wrapped: a failure there must not
   turn a completed deletion into an error response.
 - The browser half owns no state beyond its documented selection/dialog state. Register

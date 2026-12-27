@@ -3,17 +3,22 @@
  *
  * One authenticated fetch route serves the Session menu item. It refuses a
  * Session that is not archived and a Session the store still holds live, then
- * permanently deletes the Session's own log directory and drops its archive
- * bit, workspace account, and Client-side list row. The Session persistence
- * seam has no deletion API, so removing the directory is the deletion.
+ * hands the permanent deletion to DSH 0.4.0's Workspace registry
+ * (`workspaceRegistry.deleteSession`). The registry stops the live holders,
+ * takes every member's write lock, removes the stored history (the Session and
+ * its subagent and side-conversation descendants), drops the Workspace
+ * account, archive bit and pin, and announces `workspace/session-deleted`.
  *
+ * This plugin still owns the archived-only and idle gates, publishes
+ * `api-session/removed` for every removed member so the page drops its rows,
+ * sweeps legacy 1.x trash copies, and answers the routes and NDJSON stream.
  * Nothing is kept for recovery: archiving is the reversible step, deletion is
- * final. Batches written by 1.x releases are swept once the delete succeeds.
+ * final.
  */
 
-import { lstat, readdir, rm, rmdir, stat } from 'node:fs/promises'
+import { readdir, rm, rmdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 /**
  * Exact Fetch route on the shared `/api` channel. Exact routes are reachable
@@ -27,17 +32,15 @@ const BATCH_ROUTE = '/api/dsh-session-archive-delete/delete-batch'
 const LEGACY_TRASH_DIR = '_trash'
 /** Stable on-disk batch prefix of that legacy trash folder. */
 const LEGACY_TRASH_BATCH = 'archive-session-delete-'
-/** Session ids are single safe wire tokens; anything else never reaches the filesystem. */
+/** Session ids are single safe wire tokens; anything else never reaches the store. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
-/** One canonical generation file inside a Session directory. */
-const SESSION_LOG = /^session(\.[A-Za-z0-9_.-]+)?\.jsonl(\.zstd)?$/
 
-/** Services the deletion core and the route need. */
-export const inject = ['connection', 'sessionPersistence', 'workspaceRegistry']
+/** Services the deletion core and the routes need. */
+export const inject = ['connection', 'workspaceRegistry']
 
 /**
  * Register the endpoint; removal is owned by the plugin fiber.
- * @param ctx - Host context carrying the Connection and Session services.
+ * @param ctx - Host context carrying the Connection and Workspace registry.
  */
 export function apply(ctx) {
   ctx.effect(() => ctx.connection.fetch.register({
@@ -126,8 +129,8 @@ function validateBatchPayload(payload) {
 /**
  * Delete several archived Sessions, one after another in first-seen order.
  *
- * Every id runs through exactly the same archive, running-work, ownership and
- * bookkeeping gates as the single delete. A refusal for one Session becomes its
+ * Every id runs through exactly the same archive, running-work and registry
+ * deletion gates as the single delete. A refusal for one Session becomes its
  * own result entry and never rolls back or stops the remaining ids; a truly
  * unexpected throw is contained the same way.
  * @param ctx - Host context; only the services deleteArchivedSession uses.
@@ -175,7 +178,7 @@ function streamArchivedSessions(ctx, sessionIds, signal) {
   const encoder = new TextEncoder()
   // Shared with cancel()/abort: a response cancellation stops the loop before
   // it starts another deletion. Only an item already in flight is allowed to
-  // settle its own filesystem and bookkeeping work.
+  // settle its own registry and bookkeeping work.
   let cancelled = false
   const stop = () => { cancelled = true }
   if (signal?.aborted === true) cancelled = true
@@ -201,7 +204,7 @@ function streamArchivedSessions(ctx, sessionIds, signal) {
           result = failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
         }
         // Cancellation landed while this item was already in flight: its
-        // bookkeeping above is complete, but do not emit to a closed consumer
+        // registry work above is complete, but do not emit to a closed consumer
         // and do not begin the next queued Session.
         if (cancelled) break
         if (result.ok === true) {
@@ -250,16 +253,9 @@ export async function deleteArchivedSession(ctx, payload) {
     return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' still has running work`)
   }
 
-  let directory
-  try {
-    directory = await sessionDirectoryOf(ctx, sessionId)
-  } catch (error) {
-    return failure('dsh-session-archive-delete/unreadable', errorMessage(error))
-  }
-
-  // Re-read both gates immediately before touching the filesystem: an
-  // unarchive or newly started work that landed while the metadata read was
-  // in flight must win over this deletion.
+  // Re-read both gates immediately before handing the deletion to the registry:
+  // an unarchive or newly started work that landed while the gates were being
+  // read must win over this deletion. Every refusal precedes the first write.
   if (!ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
     return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
   }
@@ -267,54 +263,146 @@ export async function deleteArchivedSession(ctx, payload) {
     return failure('dsh-session-archive-delete/session-live', `Session '${sessionId}' has work running again; try later`)
   }
 
-  let deleted = false
-  if (directory !== undefined) {
-    // A 1.x trash copy of this Session is deleted alongside it; another
-    // Session's copy is never touched.
-    const archivedStill = ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
-    if (!archivedStill) {
-      return failure('dsh-session-archive-delete/not-archived', `Session '${sessionId}' is no longer archived`)
+  let deletedIds
+  try {
+    deletedIds = await deleteThroughRegistry(ctx, sessionId)
+  } catch (error) {
+    // An archived id whose live and stored root are both gone is a ghost entry
+    // left by a crash or a manual removal. The registry refuses it as unknown;
+    // clean the derived records the same idempotent way as a real deletion.
+    if (isUnknownSessionError(error, sessionId)) {
+      return finalizeGhost(ctx, sessionId)
     }
-    try {
-      deleted = await deleteSessionDirectory(directory)
-    } catch (error) {
-      // A recursive delete can fail after it has already unlinked the log: on
-      // Windows the directory cannot be removed while another handle still holds
-      // the file, and the runtime answers EPERM/ENOTEMPTY. The log is what
-      // "deleted" means, so look before turning a finished deletion into an
-      // error and leaving the Session listed with its log gone.
-      if (await holdsSessionLog(directory)) {
-        return failure('dsh-session-archive-delete/delete-failed', errorMessage(error))
-      }
-      ctx.logger.warn(`dsh-session-archive-delete: deleted the log of '${sessionId}' but could not remove '${directory}'`, error)
-      deleted = true
-    }
+    return failure(deleteFailureCode(error), errorMessage(error))
   }
 
-  // The log is gone; make every derived view agree. Each step is idempotent, so a
-  // retried request finishes whatever a failed step left behind. A reporting
-  // failure must not turn a completed deletion into an error response.
+  // The registry committed the deletion: stored history and every registry
+  // reference are gone. The steps below are idempotent and separately wrapped;
+  // a failure there must not turn a completed deletion into an error response.
+  await publishRemoval(ctx, sessionId, deletedIds)
+  await sweepLegacyCopies(ctx, sessionId)
+  return { ok: true, value: { sessionId, deleted: true } }
+}
+
+/**
+ * Hand the permanent deletion to the DSH 0.4.0 Workspace registry. The registry
+ * stops the Session's live holders, takes the deletion reservations (write
+ * locks), removes the stored history descendants-first, clears the Workspace
+ * accounts, archive bit and pin, and announces `workspace/session-deleted`.
+ * @param ctx - Host context with the Workspace registry.
+ * @param sessionId - validated Session id.
+ * @returns the deleted ids, root first, as reported by the registry.
+ */
+async function deleteThroughRegistry(ctx, sessionId) {
+  const registry = ctx.workspaceRegistry
+  if (typeof registry.deleteSession !== 'function') {
+    throw new Error('this DSH runtime does not provide workspaceRegistry.deleteSession; DeepSeek Harness 0.4.0 or newer is required')
+  }
+  const ids = await registry.deleteSession(sessionId)
+  return Array.isArray(ids) ? ids : [sessionId]
+}
+
+/**
+ * Whether a registry refusal means the archived Session has neither a live nor
+ * a stored root any more (a ghost archive entry).
+ * @param error - thrown value from `workspaceRegistry.deleteSession`.
+ * @param sessionId - the Session this request named.
+ * @returns true when the registry reported the named root as unknown.
+ */
+function isUnknownSessionError(error, sessionId) {
+  return error instanceof Error
+    && error.name === 'WorkspaceUnknownSessionError'
+    && (error.sessionId === undefined || error.sessionId === sessionId)
+}
+
+/**
+ * Map a registry deletion failure to the route's stable error code.
+ * @param error - thrown value from `workspaceRegistry.deleteSession`.
+ * @returns the plugin error code the browser localizes.
+ */
+function deleteFailureCode(error) {
+  if (!(error instanceof Error)) return 'dsh-session-archive-delete/delete-failed'
+  switch (error.name) {
+    case 'WorkspaceSessionDeleteOriginError':
+      return 'dsh-session-archive-delete/subagent-session'
+    case 'WorkspaceSessionDeleteUnsupportedError':
+      return 'dsh-session-archive-delete/delete-unsupported'
+    case 'WorkspaceSessionReleaseTimeoutError':
+    case 'SessionAlreadyOwnedError':
+      return 'dsh-session-archive-delete/session-busy'
+    default:
+      return 'dsh-session-archive-delete/delete-failed'
+  }
+}
+
+/**
+ * Finish a ghost deletion after the registry refused an unknown root: its log
+ * is already gone, so only the derived records remain. Each step is idempotent
+ * and separately wrapped; a failure is logged instead of turning the cleanup
+ * into an error response.
+ * @param ctx - Host context.
+ * @param sessionId - validated Session id.
+ * @returns a successful result with `deleted: false`.
+ */
+async function finalizeGhost(ctx, sessionId) {
   try {
     await detachFromWorkspaces(ctx, sessionId)
   } catch (error) {
     ctx.logger.warn(`dsh-session-archive-delete: could not detach '${sessionId}' from its workspace`, error)
   }
+  emitRemoved(ctx, sessionId)
+  try {
+    await ctx.workspaceRegistry.unarchiveSession(sessionId)
+  } catch (error) {
+    ctx.logger.warn(`dsh-session-archive-delete: cleared the ghost '${sessionId}' but could not remove its archive bit`, error)
+  }
+  await sweepLegacyCopies(ctx, sessionId)
+  return { ok: true, value: { sessionId, deleted: false } }
+}
+
+/**
+ * Publish `api-session/removed` for every id the registry deleted so the page
+ * drops their rows. The root is always published; descendants reported by the
+ * registry are published too.
+ * @param ctx - Host context.
+ * @param sessionId - the requested root id.
+ * @param deletedIds - ids returned by `workspaceRegistry.deleteSession`.
+ * @returns resolution after each emission attempt.
+ */
+async function publishRemoval(ctx, sessionId, deletedIds) {
+  const removed = []
+  for (const id of deletedIds) {
+    if (typeof id === 'string' && id.length > 0 && !removed.includes(id)) removed.push(id)
+  }
+  if (!removed.includes(sessionId)) removed.unshift(sessionId)
+  for (const id of removed) emitRemoved(ctx, id)
+}
+
+/**
+ * Emit one removal notification, containing a failure so a completed deletion
+ * never becomes an error response.
+ * @param ctx - Host context.
+ * @param sessionId - removed Session id.
+ */
+function emitRemoved(ctx, sessionId) {
   try {
     ctx.emit('api-session/removed', sessionId)
   } catch (error) {
     ctx.logger.warn(`dsh-session-archive-delete: could not publish the removal of '${sessionId}'`, error)
   }
-  try {
-    await ctx.workspaceRegistry.unarchiveSession(sessionId)
-  } catch (error) {
-    ctx.logger.warn(`dsh-session-archive-delete: deleted '${sessionId}' but could not clear its archive bit`, error)
-  }
+}
+
+/**
+ * Sweep the legacy 1.x trash copies of a Session, containing any failure.
+ * @param ctx - Host context; only `logger` is used.
+ * @param sessionId - validated Session id.
+ */
+async function sweepLegacyCopies(ctx, sessionId) {
   try {
     await removeLegacyCopies(ctx, sessionId)
   } catch (error) {
     ctx.logger.warn('dsh-session-archive-delete: could not clear the legacy trash folder', error)
   }
-  return { ok: true, value: { sessionId, deleted } }
 }
 
 /**
@@ -339,103 +427,6 @@ async function sessionHasWork(ctx, sessionId) {
     ctx.logger.warn(`dsh-session-archive-delete: could not read the activity of '${sessionId}'`, error)
     return true
   }
-}
-
-/**
- * Resolve the Session-owned directory the persistence backend materialized.
- * @param ctx - Host context with `sessionPersistence`.
- * @param sessionId - validated Session id.
- * @returns the directory, or undefined when nothing was materialized.
- */
-async function sessionDirectoryOf(ctx, sessionId) {
-  let snapshot
-  try {
-    snapshot = await ctx.sessionPersistence.stat(sessionId)
-  } catch (error) {
-    if (isMissing(error)) return undefined
-    throw error
-  }
-  const location = snapshot?.location?.path
-  if (typeof location !== 'string' || location.length === 0) return undefined
-  const directory = dirname(location)
-  if (directory === dirname(directory) || basename(directory) !== sessionId) {
-    // The JSONL backend stores each Session under <project>/<encodeSegment(id)>;
-    // every id this endpoint accepts encodes to itself. Anything else would be a
-    // project directory in a flat layout or a filesystem root — never this Session.
-    throw new Error(`refusing to delete '${directory}': it is not this Session's own directory`)
-  }
-  let info
-  try {
-    info = await lstat(directory)
-  } catch (error) {
-    if (isMissing(error)) return undefined
-    throw error
-  }
-  // A link would be unlinked while its target survives, so the deletion would
-  // report success and leave the log in place.
-  if (info.isSymbolicLink() || !info.isDirectory()) {
-    throw new Error(`refusing to delete '${directory}': it is not a directory this plugin may remove`)
-  }
-  let entries
-  try {
-    entries = await readdir(directory, { withFileTypes: true })
-  } catch (error) {
-    if (isMissing(error)) return undefined
-    throw error
-  }
-  if (entries.some(entry => entry.isDirectory())) {
-    throw new Error(`refusing to delete '${directory}': it contains a subdirectory`)
-  }
-  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name)
-  if (files.length > 0 && !files.some(name => SESSION_LOG.test(name))) {
-    throw new Error(`refusing to delete '${directory}': it does not hold a Session log`)
-  }
-  // An empty directory is the leftover of a deletion whose rmdir was refused
-  // while another handle still held it; removing it finishes that deletion.
-  return directory
-}
-
-/**
- * Remove one Session directory for good.
- * The recursive delete also covers a Session the page still has open: the
- * runtime opens logs with delete sharing, so the unlink succeeds and the file
- * disappears from the store while the open handle drains.
- * @param directory - materialized Session directory.
- * @returns true when it was removed, false when it had already vanished.
- */
-async function deleteSessionDirectory(directory) {
-  if (await missing(directory)) return false
-  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 })
-  return true
-}
-
-/**
- * Whether a Session directory still holds a Session log.
- * A log that is open elsewhere can already be unlinked and answer `EPERM` or
- * `ENOENT` on a stat while still being listed; that file does not keep the
- * Session alive.
- * @param directory - the Session's own directory.
- * @returns true when a log file is still present and readable as a path.
- */
-async function holdsSessionLog(directory) {
-  let entries
-  try {
-    entries = await readdir(directory)
-  } catch (error) {
-    if (isMissing(error)) return false
-    throw error
-  }
-  for (const name of entries) {
-    if (!SESSION_LOG.test(name)) continue
-    try {
-      await lstat(join(directory, name))
-      return true
-    } catch (error) {
-      if (isMissing(error) || error.code === 'EPERM') continue
-      throw error
-    }
-  }
-  return false
 }
 
 /**
@@ -517,7 +508,8 @@ function isLegacyCopyOf(name, sessionId) {
 }
 
 /**
- * Detach the id from every project that still accounts it.
+ * Detach the id from every project that still accounts it (ghost cleanup only;
+ * a successful registry deletion already clears every membership).
  * @param ctx - Host context with `workspaceRegistry`.
  * @param sessionId - validated Session id.
  */
@@ -541,17 +533,6 @@ function dshHome() {
 /** Whether a filesystem observation means "nothing is there". */
 function isMissing(error) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
-}
-
-/** Whether a path no longer exists. */
-async function missing(path) {
-  try {
-    await stat(path)
-    return false
-  } catch (error) {
-    if (isMissing(error)) return true
-    throw error
-  }
 }
 
 /** One failure in the route's result shape. */

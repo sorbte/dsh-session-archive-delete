@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
       'confirm.title': '永久删除这个会话？',
       'confirm.desc': '“{title}”的日志会被永久删除，无法恢复。',
       'confirm.descFallback': '这个会话的日志会被永久删除，无法恢复。',
-      'confirm.note': '子代理日志与共享附件不受影响。',
+      'confirm.note': '本会话创建的子代理与侧会话日志会一并删除；共享附件不受影响。',
       'confirm.pending': '正在删除…',
       'confirm.action': '永久删除',
       'confirm.cancel': '取消',
@@ -46,7 +46,8 @@ window.__ModuleLoader__.load({
       'error.timeout': '删除请求超时，请刷新页面确认结果',
       'error.notArchived': '只有已归档的会话可以删除',
       'error.sessionLive': '会话还有未结束的工作，请稍后重试',
-      'error.unreadable': '会话日志无法读取，未删除',
+      'error.unsupported': '当前会话存储后端不支持删除',
+      'error.subagent': '子代理或侧会话只能随创建它的会话一起删除',
       'error.failed': '删除失败',
       'error.incomplete': '部分删除结果未能确认，请刷新页面确认后重试',
       'batch.entry': '批量清理已归档会话',
@@ -87,7 +88,7 @@ window.__ModuleLoader__.load({
       'confirm.title': 'Delete this session permanently?',
       'confirm.desc': 'The log of "{title}" is deleted permanently. This cannot be undone.',
       'confirm.descFallback': 'This session\'s log is deleted permanently. This cannot be undone.',
-      'confirm.note': 'Subagent logs and shared attachments are not affected.',
+      'confirm.note': 'Subagent and side-conversation logs created by this session are removed with it. Shared attachments are not affected.',
       'confirm.pending': 'Deleting…',
       'confirm.action': 'Delete permanently',
       'confirm.cancel': 'Cancel',
@@ -98,7 +99,8 @@ window.__ModuleLoader__.load({
       'error.timeout': 'The delete request timed out. Reload the page to confirm the outcome.',
       'error.notArchived': 'Only archived sessions can be deleted',
       'error.sessionLive': 'The session still has unfinished work. Try again in a moment.',
-      'error.unreadable': 'The session log could not be read; nothing was deleted',
+      'error.unsupported': 'The active session storage backend does not support deletion',
+      'error.subagent': 'A subagent or side-conversation session can only be deleted together with the session that created it',
       'error.failed': 'Delete failed',
       'error.incomplete': 'Some deletion results could not be confirmed. Reload the page to verify the outcome before retrying.',
       'batch.entry': 'Batch clean up archived sessions',
@@ -553,7 +555,9 @@ window.__ModuleLoader__.load({
       switch (code) {
         case 'dsh-session-archive-delete/not-archived': return t('error.notArchived')
         case 'dsh-session-archive-delete/session-live': return t('error.sessionLive')
-        case 'dsh-session-archive-delete/unreadable': return t('error.unreadable')
+        case 'dsh-session-archive-delete/session-busy': return t('error.sessionLive')
+        case 'dsh-session-archive-delete/delete-unsupported': return t('error.unsupported')
+        case 'dsh-session-archive-delete/subagent-session': return t('error.subagent')
         case 'dsh-session-archive-delete/delete-failed': return t('toast.failed')
         default: return t('error.failed')
       }
@@ -1432,8 +1436,8 @@ window.__ModuleLoader__.load({
               // to the content-sized workspace section: scrollRegion is the
               // flex column that grows between "New Session" and the foot, so
               // appending here pins the row to the bottom above account/footer.
-              // DSH 0.3 marks its grid scroller with data-sidebar-scrollport;
-              // keep the workspace root as a fallback for older hosts/tests.
+              // DSH 0.4 marks its grid scroller with data-sidebar-scrollport;
+              // keep the workspace root as a fallback for tests or older hosts.
               const scroller = typeof header.closest === 'function'
                 ? header.closest('[data-sidebar-scrollport]')
                 : null
@@ -2040,8 +2044,9 @@ window.__ModuleLoader__.load({
           observe: () => [ctx.workspaces.list, ctx.locale],
           resolve: (target) => {
             if (selection.active) return []
-            // DSH 0.3's menu registry passes `{ value: { sessionId, displayTitle } }`;
-            // older releases passed the flat target. Accept both shapes.
+            // DSH 0.4's menu registry passes the unwrapped
+            // `{ sessionId, displayTitle }` target to resolve(); earlier releases
+            // passed `{ value: ... }`. Accept both shapes.
             const value = target !== null && typeof target === 'object'
               && target.value !== null && typeof target.value === 'object'
               ? target.value
